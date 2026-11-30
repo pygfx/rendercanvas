@@ -19,9 +19,7 @@ import numpy as np
 
 
 canvas = RenderCanvas(
-    title="The wgpu cube example on $backend",
-    update_mode="continuous",
-    max_fps=60,
+    title="The wgpu cube example on $backend", update_mode="continuous", max_fps=60
 )
 draw_frame = setup_drawing_sync(canvas)
 canvas.request_draw(draw_frame)
