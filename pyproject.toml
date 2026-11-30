@@ -22,6 +22,7 @@ dependencies = ["numpy"] # Numpy is the only hard dependency
 
 [project.optional-dependencies]
 # For users
+http = ["simplejpeg; implementation_name != 'pypy'"]
 jupyter = ["jupyter_rfb>=0.4.2", "simplejpeg; implementation_name != 'pypy'"]
 notebook = ["anywidget", "simplejpeg; implementation_name != 'pypy'"]
 glfw = ["glfw>=1.9"]
