@@ -2,10 +2,12 @@ import numpy as np
 from rendercanvas.contexts import (
     BaseContext,
     BitmapContext,
+    BitmapContextToBitmap,
     WgpuContext,
     BitmapContextToScreen,
     WgpuContextToBitmap,
 )
+from rendercanvas.core.encoders import CAN_JPEG
 from rendercanvas.offscreen import OffscreenRenderCanvas as ManualOffscreenRenderCanvas
 
 from testutils import can_use_wgpu_lib, run_tests
@@ -244,6 +246,174 @@ def test_bitmap_context():
 
     assert result.shape == bitmap.shape
     assert np.all(result == bitmap)
+
+
+def test_encoding_params_shared_dict():
+    canvas = ManualOffscreenRenderCanvas()
+    context = canvas.get_context("bitmap")
+
+    # The params are the "encoding" field of the present info, kept by reference.
+    # There is no setter method; the dict is updated directly.
+    assert context._encoding_params is context._present_info["encoding"]
+
+    context._encoding_params.update(codec="png")
+    context._encoding_params.update(quality=90)  # partial update keeps other fields
+    assert context._encoding_params == {"codec": "png", "quality": 90}
+    context._encoding_params["codec"] = "jpeg"
+    assert context._encoding_params == {"codec": "jpeg", "quality": 90}
+
+
+def test_encoding_params_updated_via_present_info_reference():
+    # The canvas keeps the present info dict; updating its "encoding" field after
+    # context creation must be picked up by the context (kept by reference).
+    present_info = {
+        "method": "bitmap",
+        "formats": ["rgba-u8"],
+        "encoding": {"codec": "array"},
+    }
+    canvas = CanvasWithExplicitPresentInfo(present_info)
+    context = canvas.get_context("bitmap")
+    context.set_bitmap(get_test_bitmap(16, 16))
+
+    result = context._rc_present(force_sync=True)
+    assert result["encoding"] == "array"
+    assert isinstance(result["data"], np.ndarray)
+
+    # The canvas updates the params dict directly, after the fact
+    present_info["encoding"]["codec"] = "png"
+    result = context._rc_present(force_sync=True)
+    assert result["encoding"] == "png"
+    assert isinstance(result["data"], bytes)
+    assert result["data"].startswith(b"\x89PNG")
+
+
+def test_bitmap_context_present_encoding():
+    canvas = CanvasWithExplicitPresentInfo({"method": "bitmap", "formats": ["rgba-u8"]})
+    context = canvas.get_context("bitmap")
+    assert isinstance(context, BitmapContextToBitmap)
+
+    bitmap = get_test_bitmap(64, 48)
+    context.set_bitmap(bitmap)
+
+    # Raw bitmap by default
+    result = context._rc_present(force_sync=True)
+    assert result["method"] == "bitmap"
+    assert result["encoding"] == "array"
+    assert result["format"] == "rgba-u8"
+    assert isinstance(result["data"], np.ndarray)
+    assert np.all(result["data"] == bitmap)
+
+    # Request png at runtime; the next present is encoded
+    context._encoding_params.update(codec="png")
+    result = context._rc_present(force_sync=True)
+    assert result["encoding"] == "png"
+    assert result["format"] == "rgba-u8"
+    assert isinstance(result["data"], bytes)
+    assert result["data"].startswith(b"\x89PNG")
+
+    # Switch encoding and quality at runtime
+    if CAN_JPEG:
+        context._encoding_params.update(codec="jpeg", quality=90)
+        result = context._rc_present(force_sync=True)
+        assert result["encoding"] == "jpeg"
+        assert result["data"].startswith(b"\xff\xd8")  # jpeg magic bytes
+        context._encoding_params.update(quality=10)
+        result_low = context._rc_present(force_sync=True)
+        assert len(result_low["data"]) < len(result["data"])
+
+    # And through the full draw pipeline: draw() returns the encoded bytes
+    context._encoding_params.update(codec="png")
+    data = canvas.draw()
+    assert isinstance(data, bytes)
+    assert data.startswith(b"\x89PNG")
+
+
+def test_bitmap_context_present_array_no_copy():
+    # With codec "array", the bitmap is passed through as-is: no copy, no
+    # stride handling - also when it is a strided view.
+    canvas = ManualOffscreenRenderCanvas()
+    context = canvas.get_context("bitmap")
+
+    big = get_test_bitmap(128, 48)
+    strided = big[:, ::2]  # non-contiguous view
+    assert not strided.flags.contiguous
+    context.set_bitmap(strided)
+
+    result = context._rc_present(force_sync=True)
+    assert result["encoding"] == "array"
+    assert result["data"] is strided  # passed through without copying
+    assert np.all(result["data"] == strided)
+
+
+def test_bitmap_context_present_encoding_unknown():
+    # Requesting an encoding the context cannot produce fails at present time
+    canvas = ManualOffscreenRenderCanvas()
+    context = canvas.get_context("bitmap")
+    context.set_bitmap(get_test_bitmap(16, 16))
+    context._encoding_params.update(codec="bogus")
+    with pytest.raises(RuntimeError, match="Unknown bitmap present encoding"):
+        context._rc_present(force_sync=True)
+
+
+@pytest.mark.skipif(not can_use_wgpu_lib, reason="Needs wgpu lib")
+def test_wgpu_context_present_encoding():
+    # bitmap -> wgpu -> wgpu -> bitmap roundtrip, with the inner context
+    # encoding the frame during present (directly from the mapped GPU buffer)
+    canvas = CanvasWithExplicitPresentInfo({"method": "bitmap", "formats": ["rgba-u8"]})
+    context = canvas.get_context(BitmapContextToWgpuAndBackToBitmap)
+    inner_context = context._wgpu_context
+
+    bitmap = get_test_bitmap(*canvas.get_physical_size())
+    context.set_bitmap(bitmap)
+
+    # Raw bitmap by default
+    result = canvas.draw()
+    assert isinstance(result, np.ndarray)
+    assert np.all(result == bitmap)
+
+    # png, encoded by the context during present
+    inner_context._encoding_params.update(codec="png")
+    result = canvas.draw()
+    assert isinstance(result, bytes)
+    assert result.startswith(b"\x89PNG")
+
+    # Switch to jpeg at runtime
+    if CAN_JPEG:
+        inner_context._encoding_params.update(codec="jpeg", quality=80)
+        result = canvas.draw()
+        assert result.startswith(b"\xff\xd8")  # jpeg magic bytes
+
+    # Strided array from the downloader: with keep256stride=True the padded
+    # (256-byte aligned) rows are kept. Use a width where rows get padded.
+    canvas.set_physical_size(50, 50)
+    bitmap = get_test_bitmap(50, 50)
+    context.set_bitmap(bitmap)
+    inner_context._encoding_params.update(codec="array", keep256stride=True)
+    result = canvas.draw()
+    assert isinstance(result, np.ndarray)
+    assert not result.flags.contiguous
+    assert result.base is not None
+    assert np.all(result == bitmap)
+
+    # Back to contiguous (the default)
+    inner_context._encoding_params.update(keep256stride=False)
+    result = canvas.draw()
+    assert result.flags.contiguous
+    assert np.all(result == bitmap)
+
+
+@pytest.mark.skipif(not can_use_wgpu_lib, reason="Needs wgpu lib")
+def test_wgpu_context_present_encoding_unknown(caplog):
+    # An unknown codec on the wgpu context is reported as a present error:
+    # the error is logged (not raised), and the draw is skipped.
+    canvas = CanvasWithExplicitPresentInfo({"method": "bitmap", "formats": ["rgba-u8"]})
+    context = canvas.get_context(BitmapContextToWgpuAndBackToBitmap)
+    inner_context = context._wgpu_context
+
+    context.set_bitmap(get_test_bitmap(*canvas.get_physical_size()))
+    inner_context._encoding_params.update(codec="bogus")
+    canvas.draw()
+    assert "Unknown bitmap present encoding" in caplog.text
 
 
 @pytest.mark.skipif(not can_use_wgpu_lib, reason="Needs wgpu lib")

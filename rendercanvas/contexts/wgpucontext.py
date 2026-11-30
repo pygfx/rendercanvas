@@ -557,12 +557,12 @@ class AsyncImageDownloadAction:
 
         # Wrap the data in a (possibly strided) numpy array
         mapped_data = buffer.read_mapped(copy=False)
-        bitmap = np.frombuffer(mapped_data, dtype).reshape(
+        full = np.frombuffer(mapped_data, dtype).reshape(
             plain_shape[0], array_stride, nchannels
         )
 
         # Get a view on the actual data
-        bitmap = bitmap[:, : plain_shape[1], :]
+        bitmap = full[:, : plain_shape[1], :]
 
         # Get encoding params
         encoding_params = self._encoding_params
@@ -573,7 +573,9 @@ class AsyncImageDownloadAction:
         if encoding == "array":
             # Copy, so the data can outlive the mapped buffer
             if encoding_params.get("keep256stride", False):
-                data = bitmap.base.copy()[:, : plain_shape[1], :]
+                # Keep the 256-byte aligned rows: copy the full padded buffer,
+                # and return a cropped view on it
+                data = full.copy()[:, : plain_shape[1], :]
             else:
                 data = bitmap.copy()
         elif encoding == "jpeg":
