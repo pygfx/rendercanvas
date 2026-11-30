@@ -14,7 +14,7 @@ CAN_JPEG = simplejpeg is not None
 
 
 # TODO: remove this?
-def encode_array(array, quality: int = 75):
+def encode_array(array, quality: int = 80):
     """Encode an image array to a compressed format.
 
     If the quality is 100, a PNG is returned. Otherwise, JPEG is

@@ -325,10 +325,7 @@ class HttpRenderCanvas(BaseRenderCanvas):
         self._warned_png = False
         self._lossless_draw_info = None
 
-        self._encoding_params = {
-            "codec": "jpeg",
-            "quality": 80,
-        }
+        self._encoding_params = {"codec": "jpeg", "quality": 80, "subsampling": "420"}
 
         self.reset_stats()
 
