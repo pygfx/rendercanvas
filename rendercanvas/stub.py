@@ -196,9 +196,11 @@ class StubRenderCanvas(BaseRenderCanvas):
         # params at runtime. The dict must have at least the field 'codec'. The
         # supported codecs and their options (with defaults) are:
         #
-        # * ``{"codec": "array"}`` for a numpy array bitmap.
-        # * ``{"codec": "jpeg", "quality": 80}`` for fast jpeg encoding. Requires ``simplejpeg``.
-        # * ``{"codec": "png", "level": 6}`` for png compression. Much slower. No extra dependencies.
+        # * ``{"codec": "array", keep256stride: False}`` for a numpy array bitmap.
+        # * ``{"codec": "jpeg", "quality": 80, "subsampling": "420"}``
+        #   for fast jpeg encoding. Requires ``simplejpeg``.
+        # * ``{"codec": "png", "level": 6}`` for png compression.
+        #   Lossless, but much slower than jpeg. No extra dependencies.
         return None
 
     def _rc_request_draw(self):
@@ -248,10 +250,9 @@ class StubRenderCanvas(BaseRenderCanvas):
         #
         # * ``data``: the pixel data as a numpy array, or encoded bytes.
         # * ``format``: the pixel format of the bitmap, e.g. "rgba-u8".
-        # * ``encoding``: how the bitmap is encoded. It is "array" for a raw bitmap, but can also be 'jpeg' or 'png'.
-        #   (e.g. "jpeg") if the context encoded the frame during present.
-        #
-        # If a canvas supports special present methods, it will need to implement corresponding ``_rc_present_xx()`` methods.
+        # * ``encoding``: how the bitmap is encoded ('array', 'jpeg', 'png'). Each canvas class
+        #   only needs to implement the encoding that it requests itself via the encoding dict
+        #   returned as part of ``_rc_get_present_info``.
         raise NotImplementedError()
 
     def _rc_set_logical_size(self, width, height):

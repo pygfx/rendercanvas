@@ -832,8 +832,10 @@ class BaseRenderCanvas:
         supported codecs and their options (with defaults) are:
 
         * ``{"codec": "array", keep256stride: False}`` for a numpy array bitmap.
-        * ``{"codec": "jpeg", "quality": 80}`` for fast jpeg encoding. Requires ``simplejpeg``.
-        * ``{"codec": "png", "level": 6}`` for png compression. Much slower. No extra dependencies.
+        * ``{"codec": "jpeg", "quality": 80, "subsampling": "420"}``
+          for fast jpeg encoding. Requires ``simplejpeg``.
+        * ``{"codec": "png", "level": 6}`` for png compression.
+          Lossless, but much slower than jpeg. No extra dependencies.
         """
         return None
 

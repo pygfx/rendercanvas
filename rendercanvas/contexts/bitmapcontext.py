@@ -117,9 +117,13 @@ class BitmapContextToBitmap(BitmapContext):
         if encoding == "array":
             data = bitmap  # no copy, no stride
         elif encoding == "jpeg":
-            data = encode_jpeg(bitmap, encoding_params.get("quality", 80))
+            data = encode_jpeg(
+                bitmap,
+                quality=encoding_params.get("quality"),
+                subsampling=encoding_params.get("subsampling"),
+            )
         elif encoding == "png":
-            data = encode_png(bitmap, encoding_params.get("level", 6))
+            data = encode_png(bitmap, level=encoding_params.get("level"))
         else:
             raise RuntimeError(f"Unknown bitmap present encoding {encoding!r}")
 
