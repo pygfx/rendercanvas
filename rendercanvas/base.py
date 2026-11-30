@@ -633,12 +633,12 @@ class BaseRenderCanvas:
                 pass  # nothing we need to do
             elif method == "fail":
                 raise RuntimeError(result.get("message", "") or "present error")
-            else:
-                # Pass the result to the literal present method
-                func = getattr(self, f"_rc_present_{method}")
-                func(**result)
+            elif method == "bitmap":
+                self._rc_present_bitmap(**result)
                 # Now the backend must repaint to show the new image
                 self._rc_request_paint()
+            else:
+                raise RuntimeError(f"Unknown present method {method!r}")
 
         # Notify the scheduler
         if self.__scheduler is not None:

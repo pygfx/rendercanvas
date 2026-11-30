@@ -100,8 +100,9 @@ class BaseContext:
     def _rc_present(self, *, force_sync: bool = False) -> dict:
         """Called by BaseRenderCanvas to collect the result. Subclasses must implement this.
 
-        The implementation should always return a present-result dict, which
-        should have at least a field 'method'.
+        The implementation should always return a present-result dict with a
+        'method' field. The only supported methods are "skip", "fail", "screen",
+        "bitmap", and "async" (see below).
 
         For async cases, can return ``{"method": "async", "awaitable": awaitables}``,
         where ``awaitable.then(callback)`` can be used to schedule a callback
