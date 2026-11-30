@@ -571,7 +571,11 @@ class AsyncImageDownloadAction:
         # Encode bitmap. This triage is present in slightly different forms
         # in both the BitmapContextToBitmap and WgpuContextToBitmap
         if encoding == "array":
-            data = bitmap.copy()  # Copy, so the data can outlive the mapped buffer
+            # Copy, so the data can outlive the mapped buffer
+            if encoding_params.get("keep256stride", False):
+                data = bitmap.base.copy()[:, : plain_shape[1], :]
+            else:
+                data = bitmap.copy()
         elif encoding == "jpeg":
             data = encode_jpeg(bitmap, encoding_params.get("quality", 80))
         elif encoding == "png":

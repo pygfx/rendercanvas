@@ -115,7 +115,7 @@ class BitmapContextToBitmap(BitmapContext):
         # Encode bitmap. This triage is present in slightly different forms
         # in both the BitmapContextToBitmap and WgpuContextToBitmap
         if encoding == "array":
-            data = bitmap  # no copy
+            data = bitmap  # no copy, no stride
         elif encoding == "jpeg":
             data = encode_jpeg(bitmap, encoding_params.get("quality", 80))
         elif encoding == "png":

@@ -831,7 +831,7 @@ class BaseRenderCanvas:
         params at runtime. The dict must have at least the field 'codec'. The
         supported codecs and their options (with defaults) are:
 
-        * ``{"codec": "array"}`` for a numpy array bitmap.
+        * ``{"codec": "array", keep256stride: False}`` for a numpy array bitmap.
         * ``{"codec": "jpeg", "quality": 80}`` for fast jpeg encoding. Requires ``simplejpeg``.
         * ``{"codec": "png", "level": 6}`` for png compression. Much slower. No extra dependencies.
         """
