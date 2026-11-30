@@ -4,7 +4,9 @@ from typing import Sequence
 import numpy as np
 
 from ..core.coreutils import log_exception, logger
+from ..core.encoders import encode_jpeg, encode_png
 from .basecontext import BaseContext
+
 
 __all__ = ["WgpuContext", "WgpuContextToBitmap", "WgpuContextToScreen"]
 
@@ -338,11 +340,11 @@ class WgpuContextToBitmap(WgpuContext):
             return {"method": "skip"}
         if force_sync:
             return self._downloader.do_sync_download(
-                self._texture, self._present_params
+                self._texture, self._encoding_params
             )
         else:
             awaitable = self._downloader.initiate_download(
-                self._texture, self._present_params
+                self._texture, self._encoding_params
             )
             return {"method": "async", "awaitable": awaitable}
 
@@ -382,13 +384,13 @@ class ImageDownloader:
             if self._buffer.map_state == "mapped":
                 self._buffer.unmap()
 
-    def _get_awaitable_for_download(self, texture, present_params=None):
+    def _get_awaitable_for_download(self, texture, encoding_params=None):
         # First clear any pending downloads.
         # This covers cases when switching between ``force_draw()`` and normal rendering.
         self._clear_pending_download()
 
         # Create new action object and make sure that the buffer is the correct size
-        action = AsyncImageDownloadAction(texture, present_params)
+        action = AsyncImageDownloadAction(texture, encoding_params)
         stride, nbytes = action.stride, action.nbytes
         self._ensure_buffer_size(nbytes)
         action.set_buffer(self._buffer)
@@ -403,18 +405,18 @@ class ImageDownloader:
         self._action = action
         self._awaitable = awaitable
 
-    def initiate_download(self, texture, present_params):
-        self._get_awaitable_for_download(texture, present_params)
+    def initiate_download(self, texture, encoding_params):
+        self._get_awaitable_for_download(texture, encoding_params)
         self._awaitable.then(self._action.resolve)
         return self._action
 
-    def do_sync_download(self, texture, present_params):
+    def do_sync_download(self, texture, encoding_params):
         # Start a fresh download
         self._get_awaitable_for_download(texture)
 
         # With a fresh action
         self._action.cancel()
-        action = AsyncImageDownloadAction(texture, present_params)
+        action = AsyncImageDownloadAction(texture, encoding_params)
         action.set_buffer(self._buffer)
 
         # Async-wait, then resolve
@@ -469,9 +471,9 @@ class ImageDownloader:
 class AsyncImageDownloadAction:
     """Single-use image download helper object that has a 'then' method (i.e. follows the awaitable pattern a bit)."""
 
-    def __init__(self, texture, present_params):
+    def __init__(self, texture, encoding_params):
         self._callbacks = []
-        self._present_params = present_params
+        self._encoding_params = encoding_params
         # The image is stored in wgpu buffer, which needs to get mapped before we can read the bitmap
         self._buffer = None
         # We examine the texture to understand what the bitmap will look like
@@ -498,14 +500,14 @@ class AsyncImageDownloadAction:
             self._buffer = None
 
             try:
-                data, submethod = self._get_bitmap(buffer)
+                data, encoding = self._get_bitmap(buffer)
             finally:
                 buffer.unmap()
             result = {
                 "method": "bitmap",
-                "submethod": submethod,
-                "format": self._short_format,
                 "data": data,
+                "format": self._short_format,
+                "encoding": encoding,
             }
             for callback in self._callbacks:
                 callback(result)
@@ -536,7 +538,6 @@ class AsyncImageDownloadAction:
         array_stride = self._array_stride
         size = self._texture_size
         plain_shape = (size[1], size[0], nchannels)
-        present_params = self._present_params or {}
 
         # Read bitmap from mapped buffer. Note that the data is mapped, so we
         # *must* copy the data before unmapping the buffer. By applying any
@@ -553,73 +554,32 @@ class AsyncImageDownloadAction:
         # Get array
         if buffer.map_state == "pending":
             raise RuntimeError("Buffer state is 'pending' in get_bitmap()")
+
+        # Wrap the data in a (possibly strided) numpy array
         mapped_data = buffer.read_mapped(copy=False)
+        bitmap = np.frombuffer(mapped_data, dtype).reshape(
+            plain_shape[0], array_stride, nchannels
+        )
 
-        # Determine how to process it.
-        submethod = present_params.get("submethod", "contiguous-array")
+        # Get a view on the actual data
+        bitmap = bitmap[:, : plain_shape[1], :]
 
-        # Triage. AK: I implemented some stubs, primarily as an indication of
-        # how I see this scaling out to more sophisticated methods. Here we can
-        # add diff images, gpu-based pseudo-jpeg, etc.
-        if submethod == "contiguous-array":
-            # This is the default.
+        # Get encoding params
+        encoding_params = self._encoding_params
+        encoding = encoding_params["codec"]
 
-            # Wrap the data in a (possible strided) numpy array
-            data = np.frombuffer(mapped_data, dtype).reshape(
-                plain_shape[0], array_stride, nchannels
-            )
-            # Make a copy, making it contiguous.
-            data = data[:, : plain_shape[1], :].copy()
-
-        elif submethod == "strided-array":
-            # In some cases it could be beneficial to use the data that has 256-byte aligned rows,
-            # e.g. when the data must be uploaded to a GPU again.
-
-            # Wrap the data in a (possible strided) numpy array
-            data = np.frombuffer(mapped_data, dtype).reshape(
-                plain_shape[0], array_stride, nchannels
-            )
-            # Make a copy of the strided data, and create a view on that.
-            data = data.copy()[:, : plain_shape[1], :]
-
-        elif submethod == "callback":
-            data = present_params["copy_bitmap"](
-                mapped_data, dtype, plain_shape, array_stride, nchannels
-            )
-
-        elif submethod == "jpeg":
-            # For now just a stub, activate in the upcoming Anywidget backend
-
-            import simplejpeg
-
-            # Get strided array view
-            data = np.frombuffer(mapped_data, dtype).reshape(
-                plain_shape[0], array_stride, nchannels
-            )
-            data = data[:, : plain_shape[1], :]
-
-            # Encode jpeg on the mapped data
-            data = simplejpeg.encode_jpeg(
-                data,
-                present_params.get("quality", 85),
-                "rgba",
-                present_params.get("subsampling", "420"),
-                fastdct=True,
-            )
-
-        elif submethod == "png":
-            # For cases where lossless compression is needed. We can easily do this in pure Python, I have code for that somewhere.
-            raise NotImplementedError("present submethod 'png'")
-
-        elif submethod == "gpu-jpeg":
-            # jpeg encoding on the GPU, produces pseudo-jpeg that needs to be decoded with a special shader at the receiving end.
-            # This implementation is more work, because we need to setup a GPU pipeline with multiple compute shaders.
-            raise NotImplementedError("present submethod 'gpu-jpeg'")
-
+        # Encode bitmap. This triage is present in slightly different forms
+        # in both the BitmapContextToBitmap and WgpuContextToBitmap
+        if encoding == "array":
+            data = bitmap.copy()  # Copy, so the data can outlive the mapped buffer
+        elif encoding == "jpeg":
+            data = encode_jpeg(bitmap, encoding_params.get("quality", 80))
+        elif encoding == "png":
+            data = encode_png(bitmap, encoding_params.get("level", 6))
         else:
-            raise RuntimeError(f"Unknown present submethod {submethod!r}")
+            raise RuntimeError(f"Unknown bitmap present encoding {encoding!r}")
 
-        return data, submethod
+        return data, encoding
 
 
 FORMAT_CACHE = {}  # wgpu.TextureFormat -> (dtype, short-format, nchannels, bytes_per_pixel)

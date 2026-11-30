@@ -326,7 +326,9 @@ class BaseRenderCanvas:
             present_methods = [self._present_method]
 
         # Let the canvas select the method and provide the corresponding info object.
-        # Take care not to hold onto this dict, it may contain objects that we don't want to unnecessarily reference.
+        # Take care not to hold onto this dict, it may contain objects that we don't want to
+        # unnecessarily reference (except the "encoding" sub-dict, which is meant to be kept
+        # and updated by the canvas).
         info = self._rc_get_present_info(present_methods)
         if info is None:
             method_message = f"Methods {set(present_methods)!r} are not supported."
@@ -821,6 +823,17 @@ class BaseRenderCanvas:
         'formats': a list of supported image formats. Examples are "rgba-u8" and
         "i-u8". A canvas must support at least "rgba-u8". Note that srgb mapping
         is assumed to be handled by the canvas.
+
+        With method "bitmap", the dict may also have a field 'encoding': a dict
+        with parameters to control the bitmap encoding. With wgpu, letting the
+        context encode the mapped data avoids one data-copy. The context keeps the
+        present "encoding" dict by reference, so the canvas can update the encoding
+        params at runtime. The dict must have at least the field 'codec'. The
+        supported codecs and their options (with defaults) are:
+
+        * ``{"codec": "array"}`` for a numpy array bitmap.
+        * ``{"codec": "jpeg", "quality": 80}`` for fast jpeg encoding. Requires ``simplejpeg``.
+        * ``{"codec": "png", "level": 6}`` for png compression. Much slower. No extra dependencies.
         """
         return None
 
@@ -869,10 +882,14 @@ class BaseRenderCanvas:
         """
         self._time_to_paint()
 
-    def _rc_present_bitmap(self, *, data, format, **kwargs):
+    def _rc_present_bitmap(self, *, data, format, encoding, **kwargs):
         """Present the given image bitmap. Only used with present_method 'bitmap'.
 
-        If a canvas supports special present methods, it will need to implement corresponding ``_rc_present_xx()`` methods.
+        * ``data``: the pixel data as a numpy array, or encoded bytes.
+        * ``format``: the pixel format of the bitmap, e.g. "rgba-u8".
+        * ``encoding``: how the bitmap is encoded ('array', 'jpeg', 'png'). Each canvas class
+          only needs to implement the encoding that it requests itself via the encoding dict
+          returned as part of ``_rc_get_present_info``.
         """
         raise NotImplementedError()
 

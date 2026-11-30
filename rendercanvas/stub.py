@@ -188,6 +188,17 @@ class StubRenderCanvas(BaseRenderCanvas):
         # 'formats': a list of supported image formats. Examples are "rgba-u8" and
         # "i-u8". A canvas must support at least "rgba-u8". Note that srgb mapping
         # is assumed to be handled by the canvas.
+        #
+        # With method "bitmap", the dict may also have a field 'encoding': a dict
+        # with parameters to control the bitmap encoding. With wgpu, letting the
+        # context encode the mapped data avoids one data-copy. The context keeps the
+        # present "encoding" dict by reference, so the canvas can update the encoding
+        # params at runtime. The dict must have at least the field 'codec'. The
+        # supported codecs and their options (with defaults) are:
+        #
+        # * ``{"codec": "array"}`` for a numpy array bitmap.
+        # * ``{"codec": "jpeg", "quality": 80}`` for fast jpeg encoding. Requires ``simplejpeg``.
+        # * ``{"codec": "png", "level": 6}`` for png compression. Much slower. No extra dependencies.
         return None
 
     def _rc_request_draw(self):
@@ -232,8 +243,13 @@ class StubRenderCanvas(BaseRenderCanvas):
         # The default implementation just calls ``_time_to_paint()``.
         self._time_to_paint()
 
-    def _rc_present_bitmap(self, *, data, format, **kwargs):
+    def _rc_present_bitmap(self, *, data, format, encoding, **kwargs):
         # Present the given image bitmap. Only used with present_method 'bitmap'.
+        #
+        # * ``data``: the pixel data as a numpy array, or encoded bytes.
+        # * ``format``: the pixel format of the bitmap, e.g. "rgba-u8".
+        # * ``encoding``: how the bitmap is encoded. It is "array" for a raw bitmap, but can also be 'jpeg' or 'png'.
+        #   (e.g. "jpeg") if the context encoded the frame during present.
         #
         # If a canvas supports special present methods, it will need to implement corresponding ``_rc_present_xx()`` methods.
         raise NotImplementedError()

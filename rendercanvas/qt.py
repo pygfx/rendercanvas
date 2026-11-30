@@ -359,7 +359,6 @@ class QRenderWidget(BaseRenderCanvas, QtWidgets.QWidget):
         # Determine present method
         self._last_image = None
         self._last_winid = None
-        self._pending_present_params = None
 
         self.setAutoFillBackground(False)
         self.setAttribute(WA_DeleteOnClose, True)
@@ -481,7 +480,6 @@ class QRenderWidget(BaseRenderCanvas, QtWidgets.QWidget):
             else:
                 return None
         elif the_method == "bitmap":
-            self._pending_present_params = {"submethod": "contiguous-array"}
             return {
                 "method": "bitmap",
                 "formats": list(BITMAP_FORMAT_MAP.keys()),
@@ -490,9 +488,6 @@ class QRenderWidget(BaseRenderCanvas, QtWidgets.QWidget):
             return None  # raises error
 
     def _rc_request_draw(self):
-        if self._pending_present_params:
-            self._canvas_context._rc_set_present_params(**self._pending_present_params)
-            self._pending_present_params = None
         self._time_to_draw()
 
     def _rc_request_paint(self):
@@ -517,7 +512,8 @@ class QRenderWidget(BaseRenderCanvas, QtWidgets.QWidget):
         if sys.platform == "darwin" and not self._present_to_screen:
             loop._app.processEvents()
 
-    def _rc_present_bitmap(self, *, data, format, **kwargs):
+    def _rc_present_bitmap(self, *, data, format, encoding, **kwargs):
+        assert encoding == "array"  # Qt consumes the raw bitmap via QImage
         # Notes on performance:
         #
         # In the early stage of https://github.com/pygfx/rendercanvas/pull/138,
@@ -548,7 +544,7 @@ class QRenderWidget(BaseRenderCanvas, QtWidgets.QWidget):
         width, height = data.shape[1], data.shape[0]  # width, height
 
         # Use the given array, or its base, if this is a strided view
-        # so that we can also work with submethod 'strided-array'.
+        # so that we can also work with strided arrays.
         thedata = data if data.base is None else data.base
 
         # Wrap the data in a QImage (no copy, so we need to keep a ref to data)

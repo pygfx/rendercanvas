@@ -306,7 +306,7 @@ class HttpRenderCanvas(BaseRenderCanvas):
 
     _max_buffered_frames = 2
 
-    _quality = 80
+    _quality = 80  # todo: remove
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -314,7 +314,6 @@ class HttpRenderCanvas(BaseRenderCanvas):
         # Note: we assume there is only a single canvas on the page
         asgi._event_callback = self._on_event
 
-        self._pending_present_params = None
         self._draw_requested = False
         self._pending_maybe_draw = False
 
@@ -325,6 +324,11 @@ class HttpRenderCanvas(BaseRenderCanvas):
 
         self._warned_png = False
         self._lossless_draw_info = None
+
+        self._encoding_params = {
+            "codec": "jpeg",
+            "quality": 80,
+        }
 
         self.reset_stats()
 
@@ -477,15 +481,14 @@ class HttpRenderCanvas(BaseRenderCanvas):
         # Send to clients that are ready
         self._send_last_frame_to_ready_clients()
 
-    def _encode_frame_already_jpeg(self, data):
+    def _encode_frame_already_encoded(self, data, mimetype):
+        """Send a frame that the context already encoded during present."""
         timestamp = time.time()
-        mimetype = "image/jpeg"
         buffers = [data]
         # Stats
-        if True:
-            self._stats["encoded_frames"] += 1
-            if self._stats["start_time"] <= 0:  # Start measuring
-                self._stats["start_time"] = timestamp
+        self._stats["encoded_frames"] += 1
+        if self._stats["start_time"] <= 0:  # Start measuring
+            self._stats["start_time"] = timestamp
 
         # Compose message and send
         msg = dict(
@@ -572,10 +575,10 @@ class HttpRenderCanvas(BaseRenderCanvas):
     def _rc_get_present_info(self, present_methods):
         # Only allow simple format for now. srgb is assumed.
         if "bitmap" in present_methods:
-            self._pending_present_params = {"submethod": "contiguous-array"}
             return {
                 "method": "bitmap",
                 "formats": ["rgba-u8"],
+                "encoding": self._encoding_params,
             }
         else:
             return None  # raises error
@@ -584,9 +587,6 @@ class HttpRenderCanvas(BaseRenderCanvas):
         # Technically, _maybe_draw() may not perform a draw if there are too
         # many frames in-flight. But in this case, we'll eventually get
         # new frame_feedback, which will then trigger a draw.
-        if self._pending_present_params:
-            self._canvas_context._rc_set_present_params(**self._pending_present_params)
-            self._pending_present_params = None
         if not self._draw_requested:
             self._draw_requested = True
             self._cancel_lossless_draw()
@@ -601,12 +601,16 @@ class HttpRenderCanvas(BaseRenderCanvas):
     def _rc_force_paint(self):
         pass  # works as-is via push_frame
 
-    def _rc_present_bitmap(self, *, data, format, submethod, **kwargs):
+    def _rc_present_bitmap(self, *, data, format, encoding, **kwargs):
         assert format == "rgba-u8"
-        if submethod == "jpeg":
-            self._encode_frame_already_jpeg(data)
-        else:
+        if encoding == "array":
             self._encode_frame(np.asarray(data))
+        elif encoding == "jpeg":
+            self._encode_frame_already_encoded(data, "image/jpeg")
+        elif encoding == "png":
+            self._encode_frame_already_encoded(data, "image/png")
+        else:
+            raise RuntimeError(f"Unknown present encoding {encoding!r}")
 
     def _rc_set_logical_size(self, width, height):
         asgi.send_all({"type": "css_width", "value": f"{width}px"})

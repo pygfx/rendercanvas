@@ -352,7 +352,7 @@ class WxRenderWidget(BaseRenderCanvas, wx.Window):
         if sys.platform == "darwin":
             wx.Yield()
 
-    def _rc_present_bitmap(self, *, data, format, **kwargs):
+    def _rc_present_bitmap(self, *, data, format, encoding, **kwargs):
         # todo: we can easily support more formats here
         assert format == "rgba-u8"
         width, height = data.shape[1], data.shape[0]

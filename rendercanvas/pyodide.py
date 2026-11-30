@@ -147,8 +147,7 @@ class PyodideRenderCanvas(BaseRenderCanvas):
         # But that's ok, since force-drawing is not recommended in general.
         self._time_to_paint()
 
-    def _rc_present_bitmap(self, **kwargs):
-        data = kwargs.get("data")
+    def _rc_present_bitmap(self, *, data, format, encoding, **kwargs):
 
         # Convert to memoryview (from a numpy array)
         m = memoryview(data)

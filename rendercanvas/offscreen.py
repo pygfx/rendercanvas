@@ -72,7 +72,7 @@ class OffscreenRenderCanvas(BaseRenderCanvas):
     def _rc_force_paint(self):
         self._time_to_paint()
 
-    def _rc_present_bitmap(self, *, data, format, **kwargs):
+    def _rc_present_bitmap(self, *, data, format, encoding, **kwargs):
         self._last_image = data
 
     def _rc_set_logical_size(self, width, height):

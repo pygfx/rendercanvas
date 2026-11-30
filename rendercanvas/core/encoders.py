@@ -13,6 +13,7 @@ except ImportError:
 CAN_JPEG = simplejpeg is not None
 
 
+# TODO: remove this?
 def encode_array(array, quality: int = 75):
     """Encode an image array to a compressed format.
 
@@ -33,11 +34,15 @@ def encode_array(array, quality: int = 75):
     return mimetype, data
 
 
-def encode_jpeg(array, quality: int = 75):
+def encode_jpeg(array, quality: int = 80):
     """Encode an image array to bytes to the jpeg format.
 
     The image shape must be NxM, NxMx3, or NxMx4.
     """
+    # Quality 75-80 seems to be a nice optimum where the size is good, but the artifacts
+    # not/barely perceivable. Compression speed is not affected by the quality, but decompression
+    # is to some degree (at 90-100 it simply does more work).
+    # The 420 over 444 safes 20% size and 40% encode time, so is certainly worth it.
 
     if simplejpeg is None:
         raise RuntimeError("encode_jpeg() needs simplejpeg but it is not installed.")
@@ -52,7 +57,7 @@ def encode_jpeg(array, quality: int = 75):
         colorsubsampling = "Gray"
     elif array.ndim == 3 and array.shape[2] in (3, 4):
         colorspace = "RGBA"[: array.shape[2]]
-        colorsubsampling = "444"  # 420 does not seem to help the compression much
+        colorsubsampling = "420"
     else:
         raise ValueError(
             f"encode_jpeg() expects an NxM, NxMx3, or NxMx4 array, but got {array.shape}"
