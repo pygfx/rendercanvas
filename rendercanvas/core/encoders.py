@@ -13,7 +13,6 @@ except ImportError:
 CAN_JPEG = simplejpeg is not None
 
 
-# TODO: remove this?
 def encode_array(array, quality: int = 80):
     """Encode an image array to a compressed format.
 

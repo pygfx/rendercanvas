@@ -304,8 +304,6 @@ class HttpRenderCanvas(BaseRenderCanvas):
 
     _max_buffered_frames = 2
 
-    _quality = 80  # todo: remove
-
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
