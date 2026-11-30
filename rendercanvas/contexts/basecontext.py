@@ -15,8 +15,8 @@ class BaseContext:
         self._size_info = {
             "physical_size": (0, 0),
             "native_pixel_ratio": 1.0,
-            "canvas_pixel_ratio": 1.0,
-            "total_pixel_ratio": 1.0,
+            "canvas_zoom": 1.0,
+            "pixel_ratio": 1.0,
             "logical_size": (0.0, 0.0),
         }
         self._object_with_physical_size = None  # to support old wgpu-py api
@@ -79,7 +79,7 @@ class BaseContext:
         screens, but fractional values are also possible if the system
         display-scale is set to e.g. 125%.
         """
-        return self._size_info["total_pixel_ratio"]
+        return self._size_info["pixel_ratio"]
 
     @property
     def looks_like_hidpi(self) -> bool:
@@ -88,7 +88,7 @@ class BaseContext:
         This is determined by checking whether the native pixel-ratio (i.e.
         the ratio reported by the canvas backend) is larger or equal dan 2.0.
         """
-        return self._size_info["native_pixel_ratio"] >= 2.0
+        return self._size_info["pixel_ratio"] >= 2.0
 
     def _rc_present(self, *, force_sync: bool = False) -> dict:
         """Called by BaseRenderCanvas to collect the result. Subclasses must implement this.
