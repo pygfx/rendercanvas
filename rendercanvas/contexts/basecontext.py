@@ -12,10 +12,9 @@ class BaseContext:
     def __init__(self, present_info: dict):
         self._present_info = present_info
         assert present_info["method"] in ("bitmap", "screen")  # internal sanity check
-        self._size_info = {
+        self._size_info = {  # stub dict until we get the real one, only fields we use
             "physical_size": (0, 0),
             "native_pixel_ratio": 1.0,
-            "canvas_zoom": 1.0,
             "pixel_ratio": 1.0,
             "logical_size": (0.0, 0.0),
         }
@@ -88,7 +87,7 @@ class BaseContext:
         This is determined by checking whether the native pixel-ratio (i.e.
         the ratio reported by the canvas backend) is larger or equal dan 2.0.
         """
-        return self._size_info["pixel_ratio"] >= 2.0
+        return self._size_info["native_pixel_ratio"] >= 2.0
 
     def _rc_present(self, *, force_sync: bool = False) -> dict:
         """Called by BaseRenderCanvas to collect the result. Subclasses must implement this.
