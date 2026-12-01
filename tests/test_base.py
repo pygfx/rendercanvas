@@ -97,7 +97,7 @@ class MyOffscreenCanvas(rendercanvas.BaseRenderCanvas):
             "formats": ["rgba-u8"],
         }
 
-    def _rc_present_bitmap(self, *, data, format, **kwargs):
+    def _rc_present_bitmap(self, *, data, format, encoding, **kwargs):
         self.frame_count += 1
         self.array = np.frombuffer(data, np.uint8).reshape(data.shape)
 

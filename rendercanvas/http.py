@@ -11,11 +11,9 @@ import json
 import time
 from importlib.resources import files as resource_files
 
-import numpy as np
-
 from .asyncio import AsyncioLoop
 from .base import BaseCanvasGroup, BaseRenderCanvas, logger
-from .core.encoders import CAN_JPEG, encode_array
+from .core.encoders import encode_jpeg
 from .core.events import valid_event_types
 
 HTML = """<!DOCTYPE html>
@@ -306,8 +304,6 @@ class HttpRenderCanvas(BaseRenderCanvas):
 
     _max_buffered_frames = 2
 
-    _quality = 80
-
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
@@ -323,7 +319,8 @@ class HttpRenderCanvas(BaseRenderCanvas):
         self._frame_info_per_client = {}  # {sent: int, confirmed: int, ref: int}
 
         self._warned_png = False
-        self._lossless_draw_info = None
+
+        self._encoding_params = {"codec": "jpeg", "quality": 80, "subsampling": "420"}
 
         self.reset_stats()
 
@@ -411,71 +408,6 @@ class HttpRenderCanvas(BaseRenderCanvas):
         elif len(self._frame_info_per_client) > 1:
             self._send_last_frame_to_ready_clients()
 
-    def _schedule_lossless_draw(self, array, delay=0.3):
-        self._cancel_lossless_draw()
-        loop = asyncio.get_running_loop()
-        handle = loop.call_later(delay, self._lossless_draw)
-        self._lossless_draw_info = array, handle
-
-    def _cancel_lossless_draw(self):
-        if self._lossless_draw_info:
-            _, handle = self._lossless_draw_info
-            self._lossless_draw_info = None
-            handle.cancel()
-
-    def _lossless_draw(self):
-        if self._lossless_draw_info is not None:
-            array, _ = self._lossless_draw_info
-            self._encode_frame(array, True)
-
-    def _encode_frame(self, array, is_lossless_redraw=False):
-        """Encode a frame and store it so we can send it to each client in the right time."""
-        # For considerations about performance,
-        # see https://github.com/vispy/jupyter_rfb/issues/3
-        quality = 100 if is_lossless_redraw else self._quality
-
-        timestamp = time.time()
-
-        # Turn array into a based64-encoded JPEG or PNG
-        t1 = time.perf_counter()
-        mimetype, data = encode_array(array, quality)
-        buffers = [data]
-        t2 = time.perf_counter()
-
-        if "jpeg" in mimetype:
-            self._schedule_lossless_draw(array)
-        else:
-            self._cancel_lossless_draw()
-            # Issue png warning?
-            if quality < 100 and not CAN_JPEG and not self._warned_png:
-                self._warned_png = True
-                logger.warning(
-                    "No JPEG encoder found, using PNG instead. Install simplejpeg for better performance."
-                )
-
-        # Stats
-        if not is_lossless_redraw:
-            self._stats["encoding_sum"] += t2 - t1
-            self._stats["encoded_frames"] += 1
-            if self._stats["start_time"] <= 0:  # Start measuring
-                self._stats["start_time"] = timestamp
-
-        # Compose message and send
-        msg = dict(
-            type="framebufferdata",
-            nbuffers=len(buffers),
-            mimetype=mimetype,
-            timestamp=timestamp,
-            index=0,
-        )
-
-        # Store this frame
-        self._last_frame = msg, buffers
-        self._ref_index += 1
-
-        # Send to clients that are ready
-        self._send_last_frame_to_ready_clients()
-
     def _send_last_frame_to_ready_clients(self):
         """Send the last frame to clients that are ready, and have not yet been sent it."""
         msg, buffers = self._last_frame
@@ -502,7 +434,6 @@ class HttpRenderCanvas(BaseRenderCanvas):
             "encoded_frames": 0,
             "sent_frames": 0,
             "confirmed_frames": 0,
-            "encoding_sum": 0.0,
             "roundtrip_sum": 0.0,
         }
 
@@ -532,7 +463,6 @@ class HttpRenderCanvas(BaseRenderCanvas):
             "encoded_frames": d["encoded_frames"],
             "sent_frames": d["sent_frames"],
             "confirmed_frames": d["confirmed_frames"],
-            "encoding": d["encoding_sum"] / (d["encoded_frames"] or 1),
             "roundtrip": d["roundtrip_sum"] / (d["confirmed_frames"] or 1),
             "fps": d["confirmed_frames"] / fps_div,
         }
@@ -548,6 +478,7 @@ class HttpRenderCanvas(BaseRenderCanvas):
             return {
                 "method": "bitmap",
                 "formats": ["rgba-u8"],
+                "encoding": self._encoding_params,
             }
         else:
             return None  # raises error
@@ -558,7 +489,6 @@ class HttpRenderCanvas(BaseRenderCanvas):
         # new frame_feedback, which will then trigger a draw.
         if not self._draw_requested:
             self._draw_requested = True
-            self._cancel_lossless_draw()
             self._schedule_maybe_draw()
 
     def _rc_request_paint(self):
@@ -570,9 +500,47 @@ class HttpRenderCanvas(BaseRenderCanvas):
     def _rc_force_paint(self):
         pass  # works as-is via push_frame
 
-    def _rc_present_bitmap(self, *, data, format, **kwargs):
+    def _rc_present_bitmap(self, *, data, format, encoding, **kwargs):
         assert format == "rgba-u8"
-        self._encode_frame(np.asarray(data))
+
+        if encoding == "array":
+            # Encode to jpeg now. Note that the context had to copy the data out of the mapped buffer.
+            mimetype = "image/jpeg"
+            data = encode_jpeg(
+                data,
+                quality=self._encoding_params.get("quality"),
+                subsampling=self._encoding_params.get("subsampling"),
+            )
+        elif encoding == "jpeg":
+            mimetype = "image/jpeg"
+        elif encoding == "png":
+            mimetype = "image/png"
+        else:
+            raise RuntimeError(f"Unknown present encoding {encoding!r}")
+
+        timestamp = time.time()
+        buffers = [data]
+
+        # Stats
+        self._stats["encoded_frames"] += 1
+        if self._stats["start_time"] <= 0:  # Start measuring
+            self._stats["start_time"] = timestamp
+
+        # Compose message and send
+        msg = dict(
+            type="framebufferdata",
+            nbuffers=len(buffers),
+            mimetype=mimetype,
+            timestamp=timestamp,
+            index=0,
+        )
+
+        # Store this frame
+        self._last_frame = msg, buffers
+        self._ref_index += 1
+
+        # Send to clients that are ready
+        self._send_last_frame_to_ready_clients()
 
     def _rc_set_logical_size(self, width, height):
         asgi.send_all({"type": "css_width", "value": f"{width}px"})

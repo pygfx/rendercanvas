@@ -89,7 +89,7 @@ class JupyterRenderCanvas(BaseRenderCanvas, RemoteFrameBuffer):
     def _rc_force_paint(self):
         pass
 
-    def _rc_present_bitmap(self, *, data, format, **kwargs):
+    def _rc_present_bitmap(self, *, data, format, encoding, **kwargs):
         assert format == "rgba-u8"
         self._last_image = np.asarray(data)
         self.send_frame(self._last_image)

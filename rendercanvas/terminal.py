@@ -363,7 +363,7 @@ class TerminalRenderCanvas(BaseRenderCanvas):
     def _rc_force_paint(self):
         self._time_to_paint()
 
-    def _rc_present_bitmap(self, *, data, format, **kwargs):
+    def _rc_present_bitmap(self, *, data, format, encoding, **kwargs):
         # Note: y and h refer to physical pixels here, not term rows.
         #
         # Note: some terminals (seen on iterm) color their margin based on the

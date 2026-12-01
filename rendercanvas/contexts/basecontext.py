@@ -21,8 +21,15 @@ class BaseContext:
         }
         self._object_with_physical_size = None  # to support old wgpu-py api
         self._wgpu_context = None
-        # Configuration dict for the backend to influence the present process (only for bitmap present)
-        self._present_params = {}
+        # Params that steer the present process (only used for bitmap present). This is
+        # the "encoding" field of the present info dict, kept by reference, so the canvas
+        # can update it directly at runtime.
+        if present_info["method"] == "bitmap":
+            self._encoding_params = present_info.setdefault(
+                "encoding", {"codec": "array"}
+            )
+        else:
+            self._encoding_params = None
 
     def __repr__(self):
         return f"<rendercanvas.contexts.{self.__class__.__name__} object at {hex(id(self))}>"
@@ -93,8 +100,9 @@ class BaseContext:
     def _rc_present(self, *, force_sync: bool = False) -> dict:
         """Called by BaseRenderCanvas to collect the result. Subclasses must implement this.
 
-        The implementation should always return a present-result dict, which
-        should have at least a field 'method'.
+        The implementation should always return a present-result dict with a
+        'method' field. The only supported methods are "skip", "fail", "screen",
+        "bitmap", and "async" (see below).
 
         For async cases, can return ``{"method": "async", "awaitable": awaitables}``,
         where ``awaitable.then(callback)`` can be used to schedule a callback
@@ -109,17 +117,16 @@ class BaseContext:
             * Render to screen using the present info.
             * Return ``{"method", "screen"}`` as confirmation.
         * If ``present_method`` is "bitmap":
-            * Return ``{"method": "bitmap", "data": data, "format": format}``.
-            * 'data' is a numpy array.
-            * 'format' is the format of the bitmap, must be in ``present_info['formats']`` ("rgba-u8" is always supported).
-            * In the future more variations on the "bitmap" present method will be made possible.
+            * Return ``{"method": "bitmap", "data": data, "format": format, "encoding": encoding}``.
+            * 'format' is the pixel format of the bitmap, must be in ``present_info['formats']`` ("rgba-u8" is always supported).
+            * 'encoding' is "array" if the bitmap is represented as a numpy array,
+              or "jpeg" or "png" when the frame was encoded during present (as requested by the canvas).
+            * 'data' is a numpy array for "array" (contiguous, unless the "contiguous" present-param
+              is False, in which case it may be a strided view), or bytes for an encoded frame.
         """
 
         # This is a stub
         return {"method": "skip"}
-
-    def _rc_set_present_params(self, **present_params):
-        self._present_params = present_params
 
     def _rc_close(self):
         """Close context and release resources. Called by the canvas when it's closed."""

@@ -357,7 +357,7 @@ class AnywidgetRenderCanvas(BaseRenderCanvas, anywidget.AnyWidget):
     def _rc_force_paint(self):
         pass  # works as-is via push_frame
 
-    def _rc_present_bitmap(self, *, data, format, **kwargs):
+    def _rc_present_bitmap(self, *, data, format, encoding, **kwargs):
         assert format == "rgba-u8"
         self._rfb_send_frame(np.asarray(data))
 

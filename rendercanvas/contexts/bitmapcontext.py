@@ -1,6 +1,8 @@
 import numpy as np
 
+from ..core.encoders import encode_jpeg, encode_png
 from .basecontext import BaseContext
+
 
 __all__ = ["BitmapContext", "BitmapContextToBitmap", "BitmapContextToScreen"]
 
@@ -105,13 +107,31 @@ class BitmapContextToBitmap(BitmapContext):
             new_bitmap[:, :, 2] = bitmap
             bitmap = new_bitmap
             format = "rgba-u8"
-        elif not bitmap.flags.contiguous:
-            bitmap = bitmap.copy()
+
+        # Get encoding params
+        encoding_params = self._encoding_params
+        encoding = encoding_params["codec"]
+
+        # Encode bitmap. This triage is present in slightly different forms
+        # in both the BitmapContextToBitmap and WgpuContextToBitmap
+        if encoding == "array":
+            data = bitmap  # no copy, no stride
+        elif encoding == "jpeg":
+            data = encode_jpeg(
+                bitmap,
+                quality=encoding_params.get("quality"),
+                subsampling=encoding_params.get("subsampling"),
+            )
+        elif encoding == "png":
+            data = encode_png(bitmap, level=encoding_params.get("level"))
+        else:
+            raise RuntimeError(f"Unknown bitmap present encoding {encoding!r}")
 
         return {
             "method": "bitmap",
-            "data": bitmap,
+            "data": data,
             "format": format,
+            "encoding": encoding,
         }
 
     def _rc_close(self):
