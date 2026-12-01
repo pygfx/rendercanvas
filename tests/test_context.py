@@ -52,7 +52,7 @@ class WgpuContextToBitmapLookLikeWgpuPy(WgpuContextToBitmap):
         size_info = {
             "physical_size": (w, h),
             "native_pixel_ratio": 1.0,
-            "total_pixel_ratio": 1.0,
+            "pixel_ratio": 1.0,
             "logical_size": (float(w), float(h)),
         }
         self._rc_set_size_dict(size_info)

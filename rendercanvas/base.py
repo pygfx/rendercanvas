@@ -387,7 +387,7 @@ class BaseRenderCanvas:
                     "event_type": "resize",
                     "width": lsize[0],
                     "height": lsize[1],
-                    "pixel_ratio": self._size_info["total_pixel_ratio"],
+                    "pixel_ratio": self._size_info["pixel_ratio"],
                     # Would be nice to have more details. But as it is now, PyGfx errors if we add fields it does not know, so let's do later.
                     # "logical_size": self._size_info["logical_size"],
                     # "physical_size": self._size_info["physical_size"],
@@ -682,7 +682,7 @@ class BaseRenderCanvas:
         display-scale is set to e.g. 125%. An HiDPI screen can be assumed if the
         pixel ratio >= 2.0.
         """
-        return self._size_info["total_pixel_ratio"]
+        return self._size_info["pixel_ratio"]
 
     def close(self) -> None:
         """Close the canvas."""

@@ -11,7 +11,7 @@ def test_size_info_basic():
     si = SizeInfo()
     assert si["physical_size"] == (1, 1)
     assert si["logical_size"] == (1.0, 1.0)
-    assert si["total_pixel_ratio"] == 1.0
+    assert si["pixel_ratio"] == 1.0
     assert si["changed"] is False
 
     # Backends setting physical size
@@ -19,7 +19,7 @@ def test_size_info_basic():
 
     assert si["physical_size"] == (10, 10)
     assert si["logical_size"] == (10.0, 10.0)
-    assert si["total_pixel_ratio"] == 1.0
+    assert si["pixel_ratio"] == 1.0
     assert si["changed"] is True
 
     # Different pixel ratio
@@ -27,8 +27,49 @@ def test_size_info_basic():
 
     assert si["physical_size"] == (10, 10)
     assert si["logical_size"] == (4.0, 4.0)
-    assert si["total_pixel_ratio"] == 2.5
+    assert si["pixel_ratio"] == 2.5
     assert si["changed"] is True
+
+
+def test_size_info_resolution_scale():
+    si = SizeInfo()
+    si.set_physical_size(1200, 1200, 2.0)
+
+    assert si["physical_size"] == (1200, 1200)
+    assert si["logical_size"] == (600.0, 600.0)
+    assert si["pixel_ratio"] == 2.0
+
+    # Adjust scale
+    si.set_resolution_scale(0.5)
+
+    assert si["physical_size"] == (600, 600)
+    assert si["logical_size"] == (600.0, 600.0)
+    assert si["native_pixel_ratio"] == 2.0
+    assert si["pixel_ratio"] == 1.0
+
+    # Backend updates its size, scale is maintained
+    si.set_physical_size(1800, 1800, 2.0)
+
+    assert si["physical_size"] == (900, 900)
+    assert si["logical_size"] == (900.0, 900.0)
+    assert si["native_pixel_ratio"] == 2.0
+    assert si["pixel_ratio"] == 1.0
+
+    # Backend updates its physical size
+    si.set_physical_size(600, 600, 1.0)
+
+    assert si["physical_size"] == (300, 300)
+    assert si["logical_size"] == (600.0, 600.0)
+    assert si["native_pixel_ratio"] == 1.0
+    assert si["pixel_ratio"] == 0.5
+
+    # Adjust scale last time
+    si.set_resolution_scale(1 / 3)
+
+    assert si["physical_size"] == (200, 200)
+    assert si["logical_size"] == (600.0, 600.0)
+    assert si["native_pixel_ratio"] == 1.0
+    assert si["pixel_ratio"] == 1 / 3
 
 
 def test_size_info_zoom():
@@ -37,7 +78,7 @@ def test_size_info_zoom():
 
     assert si["physical_size"] == (1200, 1200)
     assert si["logical_size"] == (600.0, 600.0)
-    assert si["total_pixel_ratio"] == 2.0
+    assert si["pixel_ratio"] == 2.0
 
     # Adjust zoom
     si.set_zoom(3)
@@ -45,7 +86,7 @@ def test_size_info_zoom():
     assert si["physical_size"] == (1200, 1200)
     assert si["logical_size"] == (200.0, 200.0)
     assert si["native_pixel_ratio"] == 2.0
-    assert si["total_pixel_ratio"] == 6.0
+    assert si["pixel_ratio"] == 6.0
 
     # Backend updates its size, zoom is maintained
     si.set_physical_size(1800, 1800, 2.0)
@@ -53,7 +94,7 @@ def test_size_info_zoom():
     assert si["physical_size"] == (1800, 1800)
     assert si["logical_size"] == (300.0, 300.0)
     assert si["native_pixel_ratio"] == 2.0
-    assert si["total_pixel_ratio"] == 6.0
+    assert si["pixel_ratio"] == 6.0
 
     # Backend updates its physical size
     si.set_physical_size(600, 600, 1.0)
@@ -61,7 +102,7 @@ def test_size_info_zoom():
     assert si["physical_size"] == (600, 600)
     assert si["logical_size"] == (200.0, 200.0)
     assert si["native_pixel_ratio"] == 1.0
-    assert si["total_pixel_ratio"] == 3.0
+    assert si["pixel_ratio"] == 3.0
 
     # Adjust zoom last time
     si.set_zoom(2)
@@ -69,7 +110,7 @@ def test_size_info_zoom():
     assert si["physical_size"] == (600, 600)
     assert si["logical_size"] == (300.0, 300.0)
     assert si["native_pixel_ratio"] == 1.0
-    assert si["total_pixel_ratio"] == 2.0
+    assert si["pixel_ratio"] == 2.0
 
 
 class MyRenderCanvas(BaseRenderCanvas):

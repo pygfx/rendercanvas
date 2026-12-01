@@ -12,11 +12,10 @@ class BaseContext:
     def __init__(self, present_info: dict):
         self._present_info = present_info
         assert present_info["method"] in ("bitmap", "screen")  # internal sanity check
-        self._size_info = {
+        self._size_info = {  # stub dict until we get the real one, only fields we use
             "physical_size": (0, 0),
             "native_pixel_ratio": 1.0,
-            "canvas_pixel_ratio": 1.0,
-            "total_pixel_ratio": 1.0,
+            "pixel_ratio": 1.0,
             "logical_size": (0.0, 0.0),
         }
         self._object_with_physical_size = None  # to support old wgpu-py api
@@ -86,7 +85,7 @@ class BaseContext:
         screens, but fractional values are also possible if the system
         display-scale is set to e.g. 125%.
         """
-        return self._size_info["total_pixel_ratio"]
+        return self._size_info["pixel_ratio"]
 
     @property
     def looks_like_hidpi(self) -> bool:
