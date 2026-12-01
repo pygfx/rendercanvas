@@ -1,3 +1,17 @@
+from typing import TypedDict
+
+
+class SizeInfoDictType(TypedDict):
+    native_physical_size: tuple[int, int]
+    native_pixel_ratio: float
+    resolution_scale: float
+    zoom: float
+    physical_size: tuple[int, int]
+    pixel_ratio: float
+    logical_size: tuple[float, float]
+    # changed: bool  # is internal API, not public
+
+
 class SizeInfo(dict):
     """A dict with size information, for internal use.
 
@@ -11,8 +25,8 @@ class SizeInfo(dict):
         self["native_physical_size"] = 1, 1
         self["native_pixel_ratio"] = 1.0
         # Modifiers
-        self["canvas_resolution_scale"] = 1.0  # changes physical size and ratio
-        self["canvas_zoom"] = 1.0  # changes logical size
+        self["resolution_scale"] = 1.0  # changes physical size and ratio
+        self["zoom"] = 1.0  # changes logical size
         # Final
         self["physical_size"] = 1, 1
         self["pixel_ratio"] = 1.0
@@ -36,7 +50,7 @@ class SizeInfo(dict):
         pixel_ratio = self["native_pixel_ratio"]
 
         # Apply resolution scale
-        res_scale = self["canvas_resolution_scale"]
+        res_scale = self["resolution_scale"]
         physical_size = (
             int(physical_size[0] * res_scale),
             int(physical_size[1] * res_scale),
@@ -44,7 +58,7 @@ class SizeInfo(dict):
         pixel_ratio = pixel_ratio * res_scale
 
         # Apply zoom
-        zoom = self["canvas_zoom"]
+        zoom = self["zoom"]
         pixel_ratio = pixel_ratio * zoom
 
         # Determine logical size
@@ -70,8 +84,11 @@ class SizeInfo(dict):
 
         Intended to improve performance for remote backends. Use for bitmap present only; screen present will
         fail on mismatched texture size.
+
+        This method is not readly accessible via ``canvas.set_zoom()``, since it is bitmap only. Canvas backends
+        that are stricly tight to bitmaps can expose it publicly.
         """
-        self["canvas_resolution_scale"] = max(0.01, min(100.0, float(scale)))
+        self["resolution_scale"] = max(0.01, min(100.0, float(scale)))
         self._resolve()
 
     def set_zoom(self, zoom: float):
@@ -79,6 +96,8 @@ class SizeInfo(dict):
 
         With a zoom factor larger than 1, this increases the `pixel_ratio` and reduces the `logical_size`.
         This is very similar to the zoom utility in browsers.
+
+        This method is accessible via ``canvas.set_zoom()``.
         """
-        self["canvas_zoom"] = max(0.01, min(100.0, float(zoom)))
+        self["zoom"] = max(0.01, min(100.0, float(zoom)))
         self._resolve()

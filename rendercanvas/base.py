@@ -19,7 +19,7 @@ from .core.enums import (
 from .core.events import EventEmitter
 from .core.loop import BaseLoop
 from .core.scheduler import Scheduler
-from .core.size import SizeInfo
+from .core.size import SizeInfo, SizeInfoDictType
 
 if TYPE_CHECKING:
     from typing import Callable, Literal, Optional
@@ -666,6 +666,21 @@ class BaseRenderCanvas:
 
     # %% Primary canvas management methods
 
+    def get_size_info(self) -> SizeInfoDictType:
+        """Get the complete info dict regarding the size of the canvas.
+
+        * 'native_physical_size' (tuple[int, int]): the physical size unmodified by scaling.
+        * 'native_pixel_ratio' (float): the pixel ratio unmodified by scaling or zooming.
+        * 'resolution_scale' (float): the resolution scale factor (bitmap present only).
+        * 'zoom' (float): the canvas-level zoom factor.
+        * 'physical_size' (tuple[int, int]): the size in physical pixels.
+        * 'pixel_ratio' (float): the ratio between the physical and logical size.
+        * 'logical_size' (tuple[float, float]): the (virtual) size in logical pixels.
+        """
+        c = self._size_info.copy()
+        c.pop("changed")
+        return c
+
     def get_logical_size(self) -> tuple[float, float]:
         """Get the logical size (width, height) of the canvas in float pixels.
 
@@ -684,24 +699,15 @@ class BaseRenderCanvas:
         """
         return self._size_info["pixel_ratio"]
 
-    def get_zoom(self) -> float:
-        """Get the zoom factor.
+    def set_zoom(self, zoom: float) -> None:
+        """Set the canvas zoom factor.
 
         The zoom factor is similar to the zoom setting in browsers; it's a
         fraction (in browsers it's a percentage) that can be used to enlarge
-        rendered objects that are sized in logical pixels. Increasing the zoom
-        factor reduces the logical size of the canvas.
-
-        More technically, the zoom factor represents a canvas-specific
-        pixel-ratio, which is multiplied with the backend-specified pixel-ratio
-        (which usually matches the OS pixel ratio).
+        rendered objects that are sized in logical pixels (e.g. text and line thicknesses).
+        Increasing the zoom factor reduces the logical size of the canvas.
         """
-        return self.__size_info["canvas_pixel_ratio"]
-
-    def set_zoom(self, zoom: float) -> None:
-        """Set the zoom factor."""
-        self.__size_info["canvas_pixel_ratio"] = float(zoom)
-        self.__resolve_total_pixel_ratio_and_logical_size()
+        self._size_info.set_zoom(zoom)
 
     def close(self) -> None:
         """Close the canvas."""
