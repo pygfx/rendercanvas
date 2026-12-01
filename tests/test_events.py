@@ -332,7 +332,7 @@ def test_merging_events():
 def test_events_zoom_transform():
     si = SizeInfo()
     si.set_physical_size(200, 100, 2.0)
-    ee = EventEmitter(si)
+    ee = EventEmitter(size_info=si)
 
     events = []
 
