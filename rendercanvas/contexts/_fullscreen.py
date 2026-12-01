@@ -1,54 +1,6 @@
-"""
-A tool so contexts that produce a bitmap can still render to screen.
-"""
-
-import sys
 import wgpu
 
-
-class BitmapPresentAdapter:
-    """An adapter to present a bitmap to a canvas using wgpu.
-
-    This adapter can be used by context objects that want to present a bitmap, when the
-    canvas only supports presenting to screen.
-    """
-
-    def __init__(self, canvas, present_methods):
-        # Init wgpu
-        adapter = wgpu.gpu.request_adapter_sync(power_preference="high-performance")
-        device = self._device = adapter.request_device_sync(required_limits={})
-
-        self._texture_helper = FullscreenTexture(device)
-
-        # Create context
-        backend_module = wgpu.gpu.__module__
-        CanvasContext = sys.modules[backend_module].GPUCanvasContext  # noqa: N806
-        self._context = CanvasContext(canvas, present_methods)
-        self._context_is_configured = False
-
-    def present_bitmap(self, bitmap):
-        """Present the given bitmap to screen.
-
-        Supported formats are "rgba-u8" and "i-u8" (grayscale).
-        Returns the present-result dict produced by ``GPUCanvasContext.present()``.
-        """
-
-        self._texture_helper.set_texture_data(bitmap)
-
-        if not self._context_is_configured:
-            format = self._context.get_preferred_format(self._device.adapter)
-            # We don't want an srgb texture, because we assume the input bitmap is already srgb.
-            # AFAIK contexts always support both the regular and the srgb texture format variants
-            if format.endswith("-srgb"):
-                format = format[:-5]
-            self._context.configure(device=self._device, format=format)
-
-        target = self._context.get_current_texture().create_view()
-        command_encoder = self._device.create_command_encoder()
-        self._texture_helper.draw(command_encoder, target)
-        self._device.queue.submit([command_encoder.finish()])
-
-        return self._context.present()
+# Note: we can now use numpy here too, which may make things a bit easier. On the other hand, this works now.
 
 
 class FullscreenTexture:
@@ -95,7 +47,7 @@ class FullscreenTexture:
             dtype = "u8"
         else:
             raise ValueError(
-                "Unsupported bitmap dtype/format '{m.format}', expecting unsigned bytes ('B')."
+                f"Unsupported bitmap dtype/format '{m.format}', expecting unsigned bytes ('B')."
             )
 
         # Get color format
@@ -142,7 +94,9 @@ class FullscreenTexture:
             sample_count=1,
         )
         self._texture_view = self._texture.create_view()
-        self._sampler = device.create_sampler()
+        # Use nearest neighbor interpolation when the bitmap is smaller than
+        # the physical size, and linear when it is larger.
+        self._sampler = device.create_sampler(min_filter="linear", mag_filter="nearest")
 
     def _update_texture(self, texture_data):
         device = self._device

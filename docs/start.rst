@@ -50,7 +50,7 @@ Rendering using bitmaps:
 
 .. code-block:: py
 
-    context = canvas.get_context("bitmap")
+    context = canvas.get_bitmap_context()
 
     @canvas.request_draw
     def animate():
@@ -61,7 +61,7 @@ Rendering with wgpu:
 
 .. code-block:: py
 
-    context = canvas.get_context("wgpu")
+    context = canvas.get_wgpu_context()
     context.configure(device)
 
     @canvas.request_draw
@@ -70,6 +70,56 @@ Rendering with wgpu:
         # ... wgpu code
 
 
+Physical size, logical size, and pixel-ratio
+--------------------------------------------
+
+The context has properties for the logical size, physical size, and the
+pixel-ratio.
+
+* The physical size represent the actual number of "harware pixels" of the canvas surface.
+* The logical size represents the size in "virtual pixels", which is used to scale elements like text, points, line thickness etc.
+* The pixel-ratio represents the factor between the physical size and the logical size.
+
+On regular screens, the physical size and logical size are often equal:
+
+.. code-block::
+
+    +----+----+----+----+
+    |    |    |    |    |   Physical pixels
+    +----+----+----+----+
+    +----+----+
+    |    |    |             Logical pixels, pixel-ratio 1.0
+    +----+----+
+
+On HiDPI / Retina displays, there are many more pixels, but they are much smaller. To prevent things like text to become tiny,
+the logical pixels are made larger, i.e. pixel-ratio is increased (by the operating system), usually by a factor 2:
+
+.. code-block::
+
+    +--+--+--+--+
+    |  |  |  |  |   Physical pixels
+    +--+--+--+--+
+    +-----+-----+
+    |     |     |    Logical pixels, pixel-ratio 2.0
+    +-----+-----+
+
+Other operating system may increase the pixel-ratio as a global zoom factor, to increase the size of elements such as text in all applications.
+This means that the pixel-ratio can indeed be fractional:
+
+.. code-block::
+
+    +----+----+----+----+
+    |    |    |    |    |   Physical pixels
+    +----+----+----+----+
+    +-----+-----+
+    |     |     |           Logical pixels, pixel-ratio ± 1.2
+    +-----+-----+
+
+Side note: on MacOS, the pixel-ratio is fixed to either 1.0 or 2.0, usually the latter on a Retina display with reasonable resolution settings. (The OS level
+zooming is implemented by rendering the whole screen to an offscreen buffer with
+a different size than the physical screen, and then up/down-scaling that to the
+screen.)
+
 
 .. _async:
 
@@ -77,17 +127,17 @@ Async
 -----
 
 A render canvas can be used in a fully async setting using e.g. Asyncio or Trio, or in an event-drived framework like Qt.
-If you like callbacks, ``loop.call_later()`` always works. If you like async, use ``loop.add_task()``. Event handlers can always be async.
+If you like callbacks, use ``loop.call_soon()`` and ``loop.call_later()`` for cancellable callbacks (that works the same, independent of the used backend).
 
-If you make use of async functions (co-routines), and want to keep your code portable accross
-different canvas backends, restrict your use of async features to ``sleep``  and ``Event``;
-these are the only features currently implemened in our async adapter utility.
-We recommend importing these from :doc:`rendercanvas.utils.asyncs <utils_asyncs>` or use ``sniffio`` to detect the library that they can be imported from.
+If you like async, use ``loop.add_task()`` to register a co-routine. Your toolbelt of async functions is limited to
+``sleep``  and ``Event`` from :doc:`rendercanvas.utils.asyncs <utils_asyncs>`. The good news
+is that code that uses it works on any rendercanvas backend. Rendercanvas implements its own micro async framework to support this.
 
-On the other hand, if you know your code always runs on the asyncio loop, you can fully make use of ``asyncio``. Dito for Trio.
+If you need more async features and/or your code always runs asyncio anyway, start your tasks via asyncio's ``create_task``. Same story for Trio.
+That way it's also clear that your code relies on a specific async framework.
 
-If you use Qt and get nervous from async code, no worries, when running on Qt, ``asyncio`` is not even imported. You can regard most async functions
-as syntactic sugar for pieces of code chained with ``call_later``. That's more or less how our async adapter works :)
+If you use Qt and get nervous from async code, no worries: when running on Qt, ``asyncio`` is not even imported. You can regard most async functions
+as syntactic sugar for pieces of code chained with ``call_later`` (That's more or less how our micro async framework works.)
 
 
 Freezing apps

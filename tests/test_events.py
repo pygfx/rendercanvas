@@ -4,7 +4,7 @@ Test the EventEmitter.
 
 import time
 
-from rendercanvas._events import EventEmitter, EventType
+from rendercanvas.core.events import EventEmitter, EventType
 from testutils import run_tests
 import pytest
 
@@ -158,6 +158,21 @@ def test_events_two_handlers():
     ee.submit({"event_type": "key_down", "value": 3})
     ee.flush()
     assert values == [101, 201, 202]
+
+
+def test_events_remove_bound_method_handler():
+    ee = EventEmitter()
+    values = []
+
+    ee.add_handler(values.append, "key_down")
+    event = {"event_type": "key_down"}
+    ee.emit(event)
+    assert values == [event]
+    values.clear()
+
+    ee.remove_handler(values.append, "key_down")
+    ee.emit(event)
+    assert values == []
 
 
 def test_events_handler_order():

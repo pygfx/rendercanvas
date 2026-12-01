@@ -1,0 +1,84 @@
+class SizeInfo(dict):
+    """A dict with size information, for internal use.
+
+    Handy to have a separate dict, so that it can be passed to objects that need it.
+    Also allows canvases to create size callbacks without holding a ref to the canvas.
+    """
+
+    def __init__(self):
+        super().__init__()
+        # Input
+        self["native_physical_size"] = 1, 1
+        self["native_pixel_ratio"] = 1.0
+        # Modifiers
+        self["canvas_resolution_scale"] = 1.0  # changes physical size and ratio
+        self["canvas_zoom"] = 1.0  # changes logical size
+        # Final
+        self["physical_size"] = 1, 1
+        self["pixel_ratio"] = 1.0
+        self["logical_size"] = 1.0, 1.0
+        self["changed"] = False
+
+    def set_physical_size(self, width: int, height: int, pixel_ratio: float):
+        """Must be called by subclasses when their size changes.
+
+        The given pixel-ratio represents the 'native' pixel ratio. The canvas'
+        zoom factor is multiplied with it to obtain the final pixel-ratio for
+        this canvas.
+        """
+        self["native_physical_size"] = int(width), int(height)
+        self["native_pixel_ratio"] = float(pixel_ratio)
+        self._resolve()
+
+    def _resolve(self):
+        # Input
+        physical_size = self["native_physical_size"]
+        pixel_ratio = self["native_pixel_ratio"]
+
+        # Apply resolution scale
+        res_scale = self["canvas_resolution_scale"]
+        physical_size = (
+            int(physical_size[0] * res_scale),
+            int(physical_size[1] * res_scale),
+        )
+        pixel_ratio = pixel_ratio * res_scale
+
+        # Apply zoom
+        zoom = self["canvas_zoom"]
+        pixel_ratio = pixel_ratio * zoom
+
+        # Determine logical size
+        logical_size = (
+            physical_size[0] / pixel_ratio,
+            physical_size[1] / pixel_ratio,
+        )
+
+        # Store
+        self["physical_size"] = physical_size
+        self["pixel_ratio"] = pixel_ratio
+        self["logical_size"] = logical_size
+
+        # We mark as changed unconditionally; it's up to the backend to avoid unnecessary calls.
+        self["changed"] = True
+
+    def set_resolution_scale(self, scale: float):
+        """Set the resolution scale, so the produced bitmap has a lower than native resolution for performance.
+
+        With a scale factor smaller than native, this will reduce both the `physical_size` and `pixel_ratio`.
+        This is very similar to the resolution scale feature in games that trades image quality over performance.
+        The most common application would be to use a scale of 0.5 on HiDPI displays to mimic a normal display.
+
+        Intended to improve performance for remote backends. Use for bitmap present only; screen present will
+        fail on mismatched texture size.
+        """
+        self["canvas_resolution_scale"] = max(0.01, min(100.0, float(scale)))
+        self._resolve()
+
+    def set_zoom(self, zoom: float):
+        """Set the zoom factor, so that everything is rendered at a bigger scale.
+
+        With a zoom factor larger than 1, this increases the `pixel_ratio` and reduces the `logical_size`.
+        This is very similar to the zoom utility in browsers.
+        """
+        self["canvas_zoom"] = max(0.01, min(100.0, float(zoom)))
+        self._resolve()

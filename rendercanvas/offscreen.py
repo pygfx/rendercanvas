@@ -6,7 +6,7 @@ __all__ = ["OffscreenRenderCanvas", "RenderCanvas", "loop"]
 
 import time
 
-from .base import BaseCanvasGroup, BaseRenderCanvas, BaseLoop
+from .base import BaseCanvasGroup, BaseLoop, BaseRenderCanvas
 
 
 class OffscreenCanvasGroup(BaseCanvasGroup):
@@ -30,7 +30,6 @@ class OffscreenRenderCanvas(BaseRenderCanvas):
     def __init__(self, *args, pixel_ratio=1.0, format="rgba-u8", **kwargs):
         super().__init__(*args, **kwargs)
         self._pixel_ratio = float(pixel_ratio)
-        self._closed = False
         self._last_image = None
 
         self._present_formats = ["rgba-u8", "rgba-f16", "rgba-f32", "rgba-u16"]
@@ -52,38 +51,39 @@ class OffscreenRenderCanvas(BaseRenderCanvas):
     def _rc_gui_poll(self):
         pass
 
-    def _rc_get_present_methods(self):
-        return {
-            "bitmap": {
+    def _rc_get_present_info(self, present_methods):
+        if "bitmap" in present_methods:
+            return {
+                "method": "bitmap",
                 "formats": self._present_formats,
             }
-        }
+        else:
+            return None  # raises error
 
     def _rc_request_draw(self):
+        # No need to wait
+        self._time_to_draw()
+
+    def _rc_request_paint(self):
         # Ok, cool, the scheduler want a draw. But we only draw when the user
         # calls draw(), so that's how this canvas ticks.
         pass
 
-    def _rc_force_draw(self):
-        self._draw_frame_and_present()
+    def _rc_force_paint(self):
+        self._time_to_paint()
 
-    def _rc_present_bitmap(self, *, data, format, **kwargs):
+    def _rc_present_bitmap(self, *, data, format, encoding, **kwargs):
         self._last_image = data
 
     def _rc_set_logical_size(self, width, height):
         logical_size = float(width), float(height)
-
-        physical_size = (
-            int(logical_size[0] * self._pixel_ratio),
-            int(logical_size[1] * self._pixel_ratio),
-        )
-        self._set_size_info(physical_size, self._pixel_ratio)
+        pixel_ratio = self._pixel_ratio
+        pwidth = max(1, round(logical_size[0] * pixel_ratio + 0.01))
+        pheight = max(1, round(logical_size[1] * pixel_ratio + 0.01))
+        self._size_info.set_physical_size(pwidth, pheight, pixel_ratio)
 
     def _rc_close(self):
-        self._closed = True
-
-    def _rc_get_closed(self):
-        return self._closed
+        pass
 
     def _rc_set_title(self, title):
         pass
@@ -100,8 +100,9 @@ class OffscreenRenderCanvas(BaseRenderCanvas):
 
         The logical size is re-calculated using the current pixel ratio.
         """
-        physical_size = int(width), int(height)
-        self._set_size_info(physical_size, self._pixel_ratio)
+        pwidth = int(width)
+        pheight = int(height)
+        self._size_info.set_physical_size(pwidth, pheight, self._pixel_ratio)
 
     def set_pixel_ratio(self, pixel_ratio: float):
         """Set the pixel ratio, changing the logical size of the canvas.
@@ -110,18 +111,15 @@ class OffscreenRenderCanvas(BaseRenderCanvas):
         logical size, first set the pixel ratio and then the logical size.
         """
         self._pixel_ratio = float(pixel_ratio)
-        physical_size = self.get_physical_size()
-        self._set_size_info(physical_size, self._pixel_ratio)
+        pwidth, pheight = self.get_physical_size()
+        self._size_info.set_physical_size(pwidth, pheight, self._pixel_ratio)
 
     def draw(self):
         """Perform a draw and get the resulting image.
 
-        The image array is returned as an NxMx4 memoryview object.
-        This object can be converted to a numpy array (without copying data)
-        using ``np.asarray(arr)``.
+        The image is returned as a contiguous NxMx4 numpy array.
         """
-        loop.process_tasks()  # Little trick to keep the event loop going
-        self._draw_frame_and_present()
+        self.force_draw()
         return self._last_image
 
 
@@ -148,7 +146,11 @@ class StubLoop(BaseLoop):
         super().__init__()
         self._callbacks = []
 
-    def process_tasks(self):
+    def _rc_init(self):
+        # This gets called when the first canvas is created (possibly after having run and stopped before).
+        pass
+
+    def _process_tasks(self):
         callbacks_to_run = []
         new_callbacks = []
         for etime, callback in self._callbacks:
@@ -162,16 +164,26 @@ class StubLoop(BaseLoop):
                 callback()
 
     def _rc_run(self):
-        self.process_tasks()
+        # Only process tasks inside the run method. While inside ``run()``, the
+        # loop state is 'running' and its the current loop. If we'd process
+        # tasks outside the run method, the loop-task triggers, putting the loop
+        # in the 'active' mode, making it the current loop (via asyncgen hooks),
+        # and it will stay active until it's explicitly stopped.
+        self._process_tasks()
+        self._process_tasks()  # twice to resolve one-step indirection of thread-call-later
 
     def _rc_stop(self):
-        self._callbacks = []
+        self._callbacks.clear()
 
-    def _rc_add_task(self, async_func, name):
-        super()._rc_add_task(async_func, name)
+    def _rc_call_soon(self, callback):
+        self._callbacks.append((0, callback))
+
+    def _rc_call_soon_threadsafe(self, callback):
+        self._callbacks.append((0, callback))
 
     def _rc_call_later(self, delay, callback):
         self._callbacks.append((time.perf_counter() + delay, callback))
+        # Not using threading for this stub loop: super()._rc_call_later(delay, callback)
 
 
 loop = StubLoop()

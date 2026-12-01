@@ -4,8 +4,16 @@ Intended for internal use, but is fully standalone.
 """
 
 import logging
+import threading
+import weakref
 
-from sniffio import thread_local as sniffio_thread_local
+# Support sniffio, play nice.
+# Note that in rendercanvas we recommend using sys.get_asyncgen_hooks to detect the current loop object,
+# because that is faster and also works for events and call-later's.
+try:
+    from sniffio import thread_local as sniffio_thread_local
+except ImportError:
+    sniffio_thread_local = threading.local()
 
 
 logger = logging.getLogger("asyncadapter")
@@ -23,6 +31,7 @@ class Sleeper:
 
 async def sleep(delay):
     """Async sleep for delay seconds."""
+    # This effectively runs via the call_later_func passed to the task.
     await Sleeper(delay)
 
 
@@ -33,14 +42,18 @@ class Event:
         self._is_set = False
         self._tasks = []
 
+    def __repr__(self):
+        set = "set" if self._is_set else "unset"
+        return f"<{self.__module__}.{self.__class__.__name__} object ({set}) at {hex(id(self))}>"
+
     async def wait(self):
         if self._is_set:
-            return
+            pass
         else:
-            return self  # triggers __await__
+            await self  # triggers __await__
 
     def __await__(self):
-        return {"wait_method": "event", "event": self}
+        yield {"wait_method": "event", "event": self}
 
     def _add_task(self, task):
         self._tasks.append(task)
@@ -59,21 +72,26 @@ class CancelledError(BaseException):
 
 
 class Task:
-    """Representation of task, exectuting a co-routine."""
+    """Representation of task, executing a co-routine."""
 
     def __init__(self, call_later_func, coro, name):
         self._call_later = call_later_func
         self._done_callbacks = []
         self.coro = coro
         self.name = name
+        self.running = False
         self.cancelled = False
+
+        # Trick to get a callback function that does not hold a ref to the task, and therefore not the loop (via the loop-task coro).
+        task_ref = weakref.ref(self)
+        self._step_cb = lambda: (task := task_ref()) and task.step()
+
         self.call_step_later(0)
 
     def add_done_callback(self, callback):
         self._done_callbacks.append(callback)
 
     def _close(self):
-        self.loop = None
         self.coro = None
         for callback in self._done_callbacks:
             try:
@@ -83,10 +101,11 @@ class Task:
         self._done_callbacks.clear()
 
     def call_step_later(self, delay):
-        self._call_later(delay, self.step)
+        self._call_later(delay, self._step_cb)
 
     def cancel(self):
         self.cancelled = True
+        self.call_step_later(0)
 
     def step(self):
         if self.coro is None:
@@ -95,7 +114,10 @@ class Task:
         result = None
         stop = False
 
-        old_name, sniffio_thread_local.name = sniffio_thread_local.name, __name__
+        old_name = getattr(sniffio_thread_local, "name", None)
+        sniffio_thread_local.name = __name__
+
+        self.running = True
         try:
             if self.cancelled:
                 stop = True
@@ -108,10 +130,11 @@ class Task:
         except StopIteration:
             stop = True
         except Exception as err:
-            # This should not happen, because the loop catches and logs all errors. But just in case.
+            # This catches some special cases where Python raises an error, such as 'coroutine already executing'
             logger.error(f"Error in task: {err}")
             stop = True
         finally:
+            self.running = False
             sniffio_thread_local.name = old_name
 
         # Clean up to help gc
@@ -119,8 +142,9 @@ class Task:
             return self._close()
 
         error = None
+
         if not (isinstance(result, dict) and result.get("wait_method", None)):
-            error = f"Incompatible awaitable result {result!r}. Maybe you used asyncio or trio (this does not run on either)?"
+            error = f"Incompatible awaitable result {result!r} from coro {self.coro!r}. Maybe you used asyncio or trio (this does not run on either)?"
         else:
             wait_method = result["wait_method"]
             if wait_method == "sleep":
@@ -131,8 +155,6 @@ class Task:
                 error = f"Unknown wait_method {wait_method!r}."
 
         if error:
-            logger.error(
-                f"Incompatible awaitable result {result!r}. Maybe you used asyncio or trio (this does not run on either)?"
-            )
+            logger.error(error)
             self.cancel()
             self.call_step_later(0)

@@ -36,7 +36,7 @@ def test_offscreen_selection_using_env_var():
             os.environ["RENDERCANVAS_FORCE_OFFSCREEN"] = ori
 
 
-def test_offscreen_selection_using_legacyt_env_var():
+def test_offscreen_selection_using_legacy_env_var():
     from rendercanvas.offscreen import OffscreenRenderCanvas
 
     ori1 = os.getenv("RENDERCANVAS_FORCE_OFFSCREEN")
@@ -88,7 +88,6 @@ def test_offscreen_event_loop():
 
     # When run is called, the task is started, so the delay kicks in from
     # that moment, so we need to wait here for the 3d to resolve
-    # The delay starts from
     time.sleep(0.01)
     loop.run()
     assert 3 in ran  # call_later nonzero
@@ -105,6 +104,34 @@ def test_offscreen_canvas_del():
     if is_pypy:
         gc.collect()
     assert ref() is None
+
+
+def test_offscreen_extra_size_methods():
+    from rendercanvas.offscreen import RenderCanvas
+
+    c = RenderCanvas()
+
+    assert c.get_physical_size() == (640, 480)
+    assert c.get_logical_size() == (640.0, 480.0)
+    assert c.get_pixel_ratio() == 1.0
+
+    c.set_physical_size(100, 100)
+
+    assert c.get_physical_size() == (100, 100)
+    assert c.get_logical_size() == (100.0, 100.0)
+    assert c.get_pixel_ratio() == 1.0
+
+    c.set_pixel_ratio(2)
+
+    assert c.get_physical_size() == (100, 100)
+    assert c.get_logical_size() == (50.0, 50.0)
+    assert c.get_pixel_ratio() == 2.0
+
+    c.set_logical_size(100, 100)
+
+    assert c.get_physical_size() == (200, 200)
+    assert c.get_logical_size() == (100.0, 100.0)
+    assert c.get_pixel_ratio() == 2.0
 
 
 if __name__ == "__main__":

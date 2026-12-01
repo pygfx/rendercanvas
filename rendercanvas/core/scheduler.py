@@ -2,15 +2,11 @@
 The scheduler class/loop.
 """
 
-import sys
 import time
 import weakref
 
-from ._enums import UpdateMode
-from .utils.asyncs import sleep, Event
-
-
-IS_WIN = sys.platform.startswith("win")
+from ..utils.asyncs import Event, sleep
+from .enums import UpdateMode
 
 
 class Scheduler:
@@ -55,9 +51,11 @@ class Scheduler:
         # ... = canvas.get_context() -> No, context creation should be lazy!
 
         # Scheduling variables
-        self.set_update_mode(update_mode, min_fps=min_fps, max_fps=max_fps)
+        self._enabled = True
         self._draw_requested = True  # Start with a draw in ondemand mode
-        self._async_draw_event = None
+        self._ready_for_present = None
+        self._just_cancelled_a_frame = False
+        self.set_update_mode(update_mode, min_fps=min_fps, max_fps=max_fps)
 
         # Keep track of fps
         self._draw_stats = 0, time.perf_counter()
@@ -96,6 +94,13 @@ class Scheduler:
                 )
             self._max_fps = max(1, float(max_fps))
 
+    def set_enabled(self, enabled: bool):
+        enabled = bool(enabled)
+        if enabled != self._enabled:
+            self._enabled = enabled
+            if enabled:
+                self._draw_requested = True
+
     def request_draw(self):
         """Request a new draw to be done. Only affects the 'ondemand' mode."""
         # Just set the flag
@@ -108,11 +113,16 @@ class Scheduler:
         last_tick_time = 0
 
         # Little startup sleep
-        await sleep(0.05)
+        await sleep(0.02)
 
         while True:
             # Determine delay
-            if self._mode == "fastest" or self._max_fps <= 0:
+            if self._just_cancelled_a_frame:
+                self._just_cancelled_a_frame = False
+                delay = 0.1
+            elif not self._enabled:
+                delay = 0.1
+            elif self._mode == "fastest" or self._max_fps <= 0:
                 delay = 0
             else:
                 delay = 1 / self._max_fps
@@ -121,30 +131,21 @@ class Scheduler:
             # Determine amount of sleep
             sleep_time = delay - (time.perf_counter() - last_tick_time)
 
-            if IS_WIN:
-                # On Windows OS-level timers have an in accuracy of 15.6 ms.
-                # This can cause sleep to take longer than intended. So we sleep
-                # less, and then do a few small sync-sleeps that have high accuracy.
-                await sleep(max(0, sleep_time - 0.0156))
-                sleep_time = delay - (time.perf_counter() - last_tick_time)
-                while sleep_time > 0:
-                    time.sleep(min(sleep_time, 0.001))  # sleep hard for at most 1ms
-                    await sleep(0)  # Allow other tasks to run but don't wait
-                    sleep_time = delay - (time.perf_counter() - last_tick_time)
-            else:
-                # Wait. Even if delay is zero, it gives control back to the loop,
-                # allowing other tasks to do work.
-                await sleep(max(0, sleep_time))
+            # Wait. Even if delay is zero, it gives control back to the loop,
+            # allowing other tasks to do work.
+            await sleep(max(0, sleep_time))
 
             # Below is the "tick"
-
-            last_tick_time = time.perf_counter()
+            now = time.perf_counter()
+            last_tick_time = now
 
             # Determine whether to draw or not yet
 
             do_draw = False
 
-            if self._mode == "fastest":
+            if not self._enabled:
+                pass
+            elif self._mode == "fastest":
                 # fastest: draw continuously as fast as possible, ignoring fps settings.
                 do_draw = True
             elif self._mode == "continuous":
@@ -155,65 +156,84 @@ class Scheduler:
                 # Aim for max_fps when drawing is needed, otherwise min_fps.
                 if self._draw_requested:
                     do_draw = True
-                elif (
-                    self._min_fps > 0
-                    and time.perf_counter() - last_draw_time > 1 / self._min_fps
-                ):
+                elif self._min_fps > 0 and now - last_draw_time > 1 / self._min_fps:
                     do_draw = True
             elif self._mode == "manual":
                 pass
             else:
                 raise RuntimeError(f"Unexpected scheduling mode: '{self._mode}'")
 
-            # Get canvas object or stop the loop
+            # Get canvas object or stop the loop. Make sure to delete this reference asap
             if (canvas := self.get_canvas()) is None:
                 break
 
-            # Process events now.
-            # Note that we don't want to emit events *during* the draw, because event
-            # callbacks do stuff, and that stuff may include changing the canvas size,
-            # or affect layout in a UI application, all which are not recommended during
-            # the main draw-event (a.k.a. animation frame), and may even lead to errors.
-            # The one exception is resize events, which we do emit during a draw, if the
-            # size has changed since the last time that events were processed.
-            canvas._process_events()
-
+            # A resize should always draw.
             if not do_draw:
-                # If we don't want to draw, move to the next iter
-                del canvas
-                continue
-            else:
-                # Otherwise, request a draw ...
+                do_draw = canvas._size_info["changed"]
+
+            if do_draw:
+                # We do a draw and wait for the full draw to complete, including
+                # the presentation (i.e. the 'consumption' of the frame), using
+                # an async-event. This async-wait does not do much for the
+                # 'screen' present method, but for bitmap presenting is makes a
+                # huge difference, because the CPU can do other things while the
+                # GPU is downloading the frame. Benchmarks with the simple cube
+                # example indicate that its about twice as fast as sync-waiting.
+                #
+                # We could play with the positioning of where we wait for the
+                # event. E.g. we could draw the current frame and *then* wait
+                # for the previous frame to be presented, before initiating the
+                # presentation of the current frame. However, this does *not*
+                # seem to be faster! Tested on MacOS M1 and Windows with NVidia
+                # on the cube example.
+                #
+                # Moreover, even if this 'interleaving' of drawing and
+                # presentation can improve the FPS in some cases, it would be at
+                # the cost of the delay between processing of user-events and
+                # the presentation of the corresponding frame to the user. In
+                # terms of user-experience, the cost of this delay is probably
+                # larger than the benefit of the potential fps increase.
+
+                last_draw_time = now
+                self._ready_for_present = Event()
                 canvas._rc_request_draw()
                 del canvas
-                # ... and wait for the draw to happen
-                self._async_draw_event = Event()
-                await self._async_draw_event.wait()
-                last_draw_time = time.perf_counter()
+                if self._ready_for_present:
+                    await self._ready_for_present.wait()
+            else:
+                # If we have a non-drawing tick, at least process events.
+                canvas._process_events()
+                del canvas
 
         # Note that when the canvas is closed, we may detect it here and break from the loop.
         # But the task may also be waiting for a draw to happen, or something else. In that case
         # this task will be cancelled when the loop ends. In any case, this is why this is not
         # a good place to detect the canvas getting closed, the loop does this.
 
-    def on_draw(self):
-        # Bookkeeping
+    def on_cancel_draw(self):
+        if self._ready_for_present is not None:
+            self._just_cancelled_a_frame = True  # wait longer for next frame
+            self._ready_for_present.set()
+            self._ready_for_present = None
+
+    def on_about_to_draw(self):
         self._draw_requested = False
 
+    def on_draw_done(self):
         # Keep ticking
-        if self._async_draw_event:
-            self._async_draw_event.set()
-            self._async_draw_event = None
+        if self._ready_for_present is not None:
+            self._ready_for_present.set()
+            self._ready_for_present = None
 
         # Update stats
         count, last_time = self._draw_stats
         count += 1
         if time.perf_counter() - last_time > 1.0:
-            fps = count / (time.perf_counter() - last_time)
+            frame_time = (time.perf_counter() - last_time) / count
             self._draw_stats = 0, time.perf_counter()
         else:
-            fps = None
+            frame_time = None
             self._draw_stats = count, last_time
 
-        # Return fps or None. Will change with better stats at some point
-        return fps
+        # Return frame_time or None. Will change with better stats at some point
+        return frame_time

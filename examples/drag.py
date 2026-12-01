@@ -17,7 +17,7 @@ from rendercanvas.auto import RenderCanvas, loop
 
 canvas = RenderCanvas(present_method=None, update_mode="continuous")
 
-context = canvas.get_context("bitmap")
+context = canvas.get_bitmap_context()
 
 
 # The size of the blocks: hw is half the block width
@@ -70,6 +70,8 @@ def on_pointer_down(event):
             bx, by = block[:2]
             if bx - hs < x < bx + hs and by - hs < y < by + hs:
                 dragging = i, (bx, by), (x, y)
+                block[2] = block_size + 6
+                canvas.set_cursor("pointer")
                 break
 
 
@@ -106,7 +108,11 @@ def on_pointer_up(event):
 
     global dragging
     if event["button"] == 1:
+        if dragging is not None:
+            blocks[dragging[0]][2] = block_size
         dragging = None
+
+        canvas.set_cursor("default")
 
 
 @canvas.add_event_handler("key_down")
@@ -116,7 +122,12 @@ def on_key(event):
         blocks[:] = [block.copy() for block in initial_blocks]
     elif key == " ":
         blocks.append(
-            [block_size // 2 + 10, block_size // 2 + 10, (255, 255, 255, 255)]
+            [
+                block_size // 2 + 10,
+                block_size // 2 + 10,
+                block_size,
+                (255, 255, 255, 255),
+            ]
         )
 
 
@@ -129,7 +140,7 @@ def animate():
     # Draw blocks, in order that they are in the list
     for x, y, size, color in blocks:
         hs = size // 2
-        world[y - hs : y + hs, x - hs : x + hs] = color
+        world[max(y - hs, 0) : y + hs, max(x - hs, 0) : x + hs] = color
 
     # Present
     context.set_bitmap(world)

@@ -12,10 +12,23 @@ def test_base_canvas_context():
     assert hasattr(rendercanvas.BaseRenderCanvas, "get_context")
 
 
-class CanvasThatRaisesErrorsDuringDrawing(rendercanvas.BaseRenderCanvas):
+class StubContext:
+    def _rc_present(self, force_sync=False):
+        return {"method": "skip"}
+
+
+class SomeCanvasGroup(rendercanvas.base.BaseCanvasGroup):
+    pass
+
+
+class CanvasThatRaisesErrorsDuringDrawing(rendercanvas.base.BaseRenderCanvas):
+    _rc_canvas_group = SomeCanvasGroup(None)
+
     def __init__(self):
         super().__init__()
         self._count = 0
+        self._present_to_screen = False
+        self._canvas_context = StubContext()
 
     def _draw_frame(self):
         self._count += 1
@@ -43,10 +56,10 @@ def test_canvas_logging(caplog):
 
     canvas = CanvasThatRaisesErrorsDuringDrawing()
 
-    canvas._draw_frame_and_present()  # prints traceback
-    canvas._draw_frame_and_present()  # prints short logs ...
-    canvas._draw_frame_and_present()
-    canvas._draw_frame_and_present()
+    canvas.force_draw()  # prints traceback
+    canvas.force_draw()  # prints short logs ...
+    canvas.force_draw()
+    canvas.force_draw()
 
     text = caplog.text
     assert text.count("bar_method") == 2  # one traceback => 2 mentions
@@ -58,10 +71,10 @@ def test_canvas_logging(caplog):
     assert text.count("spam_method") == 0
     assert text.count("intended-fail") == 0
 
-    canvas._draw_frame_and_present()  # prints traceback
-    canvas._draw_frame_and_present()  # prints short logs ...
-    canvas._draw_frame_and_present()
-    canvas._draw_frame_and_present()
+    canvas.force_draw()  # prints traceback
+    canvas.force_draw()  # prints short logs ...
+    canvas.force_draw()
+    canvas.force_draw()
 
     text = caplog.text
     assert text.count("bar_method") == 2  # one traceback => 2 mentions
@@ -76,27 +89,17 @@ class MyOffscreenCanvas(rendercanvas.BaseRenderCanvas):
     def __init__(self):
         super().__init__()
         self.frame_count = 0
-        self.physical_size = 100, 100
+        self._size_info.set_physical_size(100, 100, 1)
 
-    def _rc_get_present_methods(self):
+    def _rc_get_present_info(self, present_methods):
         return {
-            "bitmap": {
-                "formats": ["rgba-u8"],
-            }
+            "method": "bitmap",
+            "formats": ["rgba-u8"],
         }
 
-    def _rc_present_bitmap(self, *, data, format, **kwargs):
+    def _rc_present_bitmap(self, *, data, format, encoding, **kwargs):
         self.frame_count += 1
         self.array = np.frombuffer(data, np.uint8).reshape(data.shape)
-
-    def get_pixel_ratio(self):
-        return 1
-
-    def get_logical_size(self):
-        return self.get_physical_size()
-
-    def get_physical_size(self):
-        return self.physical_size
 
 
 @mark.skipif(not can_use_wgpu_lib, reason="Needs wgpu lib")
@@ -109,10 +112,10 @@ def test_run_bare_canvas():
     #     canvas = RenderCanvas()
     #     loop.run()
     #
-    # Note: loop.run() calls _draw_frame_and_present() in event loop.
+    # Note: loop.run() calls _time_to_draw() in event loop.
 
     canvas = MyOffscreenCanvas()
-    canvas._draw_frame_and_present()
+    canvas.force_draw()
 
 
 @mark.skipif(not can_use_wgpu_lib, reason="Needs wgpu lib")
@@ -162,7 +165,7 @@ def test_simple_offscreen_canvas():
     assert np.all(canvas.array[:, :, 1] == 255)
 
     # Change resolution
-    canvas.physical_size = 120, 100
+    canvas._size_info.set_physical_size(120, 100, 1)
 
     # Draw 3
     canvas.force_draw()
@@ -171,7 +174,7 @@ def test_simple_offscreen_canvas():
     assert np.all(canvas.array[:, :, 1] == 255)
 
     # Change resolution
-    canvas.physical_size = 120, 140
+    canvas._size_info.set_physical_size(120, 140, 1)
 
     # Draw 4
     canvas.force_draw()

@@ -76,7 +76,11 @@ def test_namespace():
 @pytest.mark.skipif(sys.version_info < (3, 10), reason="Need py310+")
 def test_deps_plain_import():
     modules = get_loaded_modules("rendercanvas", 1)
-    assert modules == {"rendercanvas", "sniffio"}
+    modules.discard("sniffio")  # may be imported if available
+    modules.discard("simplejpeg")  # imported if available
+    modules.discard("cython_runtime")  # comes with simplejpeg
+    assert modules == {"rendercanvas", "numpy"}
+    # Note, no wgpu
 
 
 @pytest.mark.skipif(sys.version_info < (3, 10), reason="Need py310+")

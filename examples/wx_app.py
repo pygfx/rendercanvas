@@ -18,10 +18,8 @@ class Example(wx.Frame):
         super().__init__(None, title="wgpu triangle embedded in a wx app")
         self.SetSize(640, 480)
 
-        # Using present_method 'image' because it reports "The surface texture is suboptimal"
-        self.canvas = RenderWidget(
-            self, update_mode="continuous", present_method="bitmap"
-        )
+        # Using present_method 'bitmap' because it reports "The surface texture is suboptimal"
+        self.canvas = RenderWidget(self, update_mode="continuous")
         self.button = wx.Button(self, -1, "Hello world")
         self.output = wx.StaticText(self)
 

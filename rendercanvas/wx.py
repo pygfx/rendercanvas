@@ -3,28 +3,34 @@ Support for rendering in a wxPython window. Provides a widget that
 can be used as a standalone window or in a larger GUI.
 """
 
-__all__ = ["RenderCanvas", "WxLoop", "WxRenderCanvas", "WxRenderWidget", "loop"]
+__all__ = [
+    "RenderCanvas",
+    "RenderWidget",
+    "WxLoop",
+    "WxRenderCanvas",
+    "WxRenderWidget",
+    "loop",
+]
 
+import ctypes
 import sys
 import time
-import ctypes
 from typing import Optional
 
 import wx
 
-from ._coreutils import (
-    logger,
-    SYSTEM_IS_WAYLAND,
-    get_alt_x11_display,
-    get_alt_wayland_display,
-)
 from .base import (
-    WrapperRenderCanvas,
-    BaseRenderCanvas,
     BaseCanvasGroup,
     BaseLoop,
+    BaseRenderCanvas,
+    WrapperRenderCanvas,
 )
-
+from .core.coreutils import (
+    get_alt_wayland_display,
+    get_alt_x11_display,
+    logger,
+    weakbind,
+)
 
 BUTTON_MAP = {
     wx.MOUSE_BTN_LEFT: 1,
@@ -135,11 +141,6 @@ def enable_hidpi():
 enable_hidpi()
 
 
-_show_image_method_warning = (
-    "wx falling back to offscreen rendering, which is less performant."
-)
-
-
 class TimerWithCallback(wx.Timer):
     def __init__(self, callback):
         super().__init__()
@@ -154,6 +155,7 @@ class TimerWithCallback(wx.Timer):
 
 class WxLoop(BaseLoop):
     _app = None
+    _use_call_later_via_thread = True
 
     def _rc_init(self):
         if self._app is None:
@@ -163,31 +165,47 @@ class WxLoop(BaseLoop):
                 wx.App.SetInstance(self._app)
 
     def _rc_run(self):
+        self._rc_init()
+
+        # If no canvases, we only do a flush
+        if not self.get_canvases():
+            self.process_wx_events()
+            self.stop()
+            self._app = None
+            return
+
         self._app.MainLoop()
+        self._app = None
 
     async def _rc_run_async(self):
         raise NotImplementedError()
 
     def _rc_stop(self):
-        # It looks like we cannot make wx stop the loop.
-        # In general not a problem, because the BaseLoop will try
-        # to close all windows before stopping a loop.
-        pass
+        if self._app is not None:
+            try:
+                self._app.ExitMainLoop()
+            except RuntimeError:
+                pass  # wrapped C/C++ object of type App has been deleted
 
-    def _rc_add_task(self, async_func, name):
-        # we use the async adapter with call_later
-        return super()._rc_add_task(async_func, name)
+    def _rc_call_soon(self, callback):
+        wx.CallAfter(callback)
+
+    def _rc_call_soon_threadsafe(self, callback):
+        wx.CallAfter(callback)
 
     def _rc_call_later(self, delay, callback):
-        wx.CallLater(max(int(delay * 1000), 1), callback)
+        if self._use_call_later_via_thread:
+            # The default accurate method based on threading.
+            super()._rc_call_later(delay, callback)
+        else:
+            # wx's own approach (which is not accurate on Windows)
+            wx.CallLater(int(max(delay * 1000, 1)), callback)
 
     def process_wx_events(self):
-        old_loop = wx.GUIEventLoop.GetActive()
-        event_loop = wx.GUIEventLoop()
-        wx.EventLoop.SetActive(event_loop)
-        while event_loop.Pending():
-            event_loop.Dispatch()
-        wx.EventLoop.SetActive(old_loop)
+        if self._app:
+            # Not SafeYield, becaus then events would not get processed
+            # We have to be careful not to re-enter!
+            self._app.Yield()
 
 
 loop = WxLoop()
@@ -202,62 +220,57 @@ class WxRenderWidget(BaseRenderCanvas, wx.Window):
 
     _rc_canvas_group = WxCanvasGroup(loop)
 
-    def __init__(self, *args, present_method=None, **kwargs):
+    def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
-        # Determine present method
-        self._surface_ids = None
-        if not present_method:
-            self._present_to_screen = True
-            if SYSTEM_IS_WAYLAND:
-                # See comments in same place in qt.py
-                self._present_to_screen = False
-        elif present_method == "screen":
-            self._present_to_screen = True
-        elif present_method == "bitmap":
-            global _show_image_method_warning
-
-            _show_image_method_warning = None
-            self._present_to_screen = False
-        else:
-            raise ValueError(f"Invalid present_method {present_method}")
-
-        self._is_closed = False
+        self._last_image = None
         self._pointer_inside = None
         self._is_pointer_inside_according_to_wx = False
 
         # We keep a timer to prevent draws during a resize. This prevents
         # issues with mismatching present sizes during resizing (on Linux).
-        self._resize_timer = TimerWithCallback(self._on_resize_done)
+        self._resize_timer = TimerWithCallback(weakbind(self._on_resize_done))
         self._draw_lock = False
 
-        self.Bind(wx.EVT_PAINT, self.on_paint)
+        self.Bind(wx.EVT_PAINT, weakbind(self.on_paint))
         self.Bind(wx.EVT_ERASE_BACKGROUND, lambda x: None)
-        self.Bind(wx.EVT_SIZE, self._on_resize)
+        self.Bind(wx.EVT_SIZE, weakbind(self._on_resize))
 
-        self.Bind(wx.EVT_KEY_DOWN, self._on_key_down)
-        self.Bind(wx.EVT_KEY_UP, self._on_key_up)
+        self.Bind(wx.EVT_KEY_DOWN, weakbind(self._on_key_down))
+        self.Bind(wx.EVT_KEY_UP, weakbind(self._on_key_up))
 
-        self.Bind(wx.EVT_MOUSE_EVENTS, self._on_mouse_events)
-        self.Bind(wx.EVT_MOTION, self._on_mouse_move)
-        self.Bind(wx.EVT_ENTER_WINDOW, self._on_window_enter)
-        self.Bind(wx.EVT_LEAVE_WINDOW, self._on_window_enter)
-        self.Bind(wx.EVT_SET_FOCUS, self._on_focus)
-        self.Bind(wx.EVT_KILL_FOCUS, self._on_focus)
+        self.Bind(wx.EVT_MOUSE_EVENTS, weakbind(self._on_mouse_events))
+        self.Bind(wx.EVT_MOTION, weakbind(self._on_mouse_move))
+        self.Bind(wx.EVT_ENTER_WINDOW, weakbind(self._on_window_enter))
+        self.Bind(wx.EVT_LEAVE_WINDOW, weakbind(self._on_window_enter))
+        self.Bind(wx.EVT_SET_FOCUS, weakbind(self._on_focus))
+        self.Bind(wx.EVT_KILL_FOCUS, weakbind(self._on_focus))
+        self.Bind(wx.EVT_WINDOW_DESTROY, weakbind(self._on_close))
 
         self.Show()
         self._final_canvas_init()
 
     def _on_resize_done(self, *args):
         self._draw_lock = False
-        self.Refresh()
+        self.request_draw()
 
     def on_paint(self, event):
-        dc = wx.PaintDC(self)  # needed for wx
+        dc = wx.PaintDC(self)
         if not self._draw_lock:
-            self._draw_frame_and_present()
+            self._time_to_paint()
+        if self._last_image is not None:
+            # Paint the image using nearest neighbor interpolation.
+            gc = wx.GraphicsContext.Create(dc)
+            gc.SetInterpolationQuality(wx.INTERPOLATION_NONE)
+            lw, lh = self._size_info["logical_size"]
+            gc.DrawBitmap(self._last_image, 0, 0, lw, lh)
+        else:
+            event.Skip()
         del dc
-        event.Skip()
+
+    def Refresh(self):  # noqa: N802
+        # Bypass wx mechanics and request a draw, which will eventually call the native Refresh()
+        self.request_draw()
 
     def _get_surface_ids(self):
         if sys.platform.startswith("win") or sys.platform.startswith("darwin"):
@@ -266,7 +279,7 @@ class WxRenderWidget(BaseRenderCanvas, wx.Window):
             }
         elif sys.platform.startswith("linux"):
             if False:
-                # We fall back to XWayland, see _coreutils.py
+                # We fall back to XWayland, see coreutils.py
                 return {
                     "platform": "wayland",
                     "window": int(self.GetHandle()),
@@ -290,55 +303,66 @@ class WxRenderWidget(BaseRenderCanvas, wx.Window):
         else:
             loop.process_wx_events()
 
-    def _rc_get_present_methods(self):
-        global _show_image_method_warning
+    def _rc_get_present_info(self, present_methods):
+        # Select method
+        the_method = present_methods[0]
+        if "bitmap" in present_methods:
+            # Default to 'bitmap', also see note in qt.py
+            the_method = "bitmap"
 
-        if self._present_to_screen and self._surface_ids is None:
+        # Apply
+        if the_method == "screen":
             # On wx it can take a little while for the handle to be available,
             # causing GetHandle() to be initially 0, so getting a surface will fail.
             etime = time.perf_counter() + 1
             while self.GetHandle() == 0 and time.perf_counter() < etime:
                 loop.process_wx_events()
-            self._surface_ids = self._get_surface_ids()
-            if self._surface_ids is None:
-                self._present_to_screen = False
-
-        methods = {}
-        if self._present_to_screen:
-            methods["screen"] = self._surface_ids
+            surface_ids = self._get_surface_ids()
+            if surface_ids:
+                return {"method": "screen", **surface_ids}
+            elif "bitmap" in present_methods:
+                return {
+                    "method": "bitmap",
+                    "formats": ["rgba-u8"],
+                }
+            else:
+                return None
+        elif the_method == "bitmap":
+            return {
+                "method": "bitmap",
+                "formats": ["rgba-u8"],
+            }
         else:
-            if _show_image_method_warning:
-                logger.warning(_show_image_method_warning)
-                _show_image_method_warning = None
-            methods["bitmap"] = {"formats": ["rgba-u8"]}
-        return methods
+            return None  # raises error
 
     def _rc_request_draw(self):
+        self._time_to_draw()
+
+    def _rc_request_paint(self):
         if self._draw_lock:
             return
         try:
-            self.Refresh()
+            wx.Window.Refresh(self)
         except Exception:
             pass  # avoid errors when window no longer lives
 
-    def _rc_force_draw(self):
-        self.Refresh()
+    def _rc_force_paint(self):
+        wx.Window.Refresh(self)
         self.Update()
+        if sys.platform == "darwin":
+            wx.Yield()
 
-    def _rc_present_bitmap(self, *, data, format, **kwargs):
+    def _rc_present_bitmap(self, *, data, format, encoding, **kwargs):
         # todo: we can easily support more formats here
         assert format == "rgba-u8"
         width, height = data.shape[1], data.shape[0]
-
-        dc = wx.PaintDC(self)
-        bitmap = wx.Bitmap.FromBufferRGBA(width, height, data)
-        dc.DrawBitmap(bitmap, 0, 0, False)
+        self._last_image = wx.Bitmap.FromBufferRGBA(width, height, data)
 
     def _rc_set_logical_size(self, width, height):
         width, height = int(width), int(height)
         parent = self.Parent
-        if isinstance(parent, WxRenderCanvas):
-            parent.SetSize(width, height)
+        if isinstance(parent, WxRenderFrame):
+            parent.SetClientSize(width, height)
         elif parent is not None:
             self.SetSize(width, height)
         else:
@@ -348,20 +372,25 @@ class WxRenderWidget(BaseRenderCanvas, wx.Window):
             pass
 
     def _rc_close(self):
-        self._is_closed = True
-        parent = self.Parent
-        if isinstance(parent, WxRenderCanvas):
-            parent.Hide()
+        try:
+            parent = self.Parent
+        except RuntimeError:
+            return  # native C++ object is already deleted
+        self._resize_timer.Stop()
+        if isinstance(parent, WxRenderFrame):
+            parent.Destroy()
         else:
-            self.Hide()
-
-    def _rc_get_closed(self):
-        return self._is_closed
+            self.Destroy()
+        # wx needs some loop iters to close a canvas, so if this is the last canvas, poll it for a short while.
+        if not self._rc_canvas_group.get_canvases():
+            end_time = time.perf_counter() + 0.1
+            while time.perf_counter() < end_time:
+                wx.Yield()
 
     def _rc_set_title(self, title):
         # Set title only on frame
         parent = self.Parent
-        if isinstance(parent, WxRenderCanvas):
+        if isinstance(parent, WxRenderFrame):
             parent.SetTitle(title)
 
     def _rc_set_cursor(self, cursor):
@@ -384,8 +413,9 @@ class WxRenderWidget(BaseRenderCanvas, wx.Window):
         # * On Win10 this always returns 1 - so hidpi is effectively broken
         ratio = self.GetContentScaleFactor()
         # We use the same logic as for Qt to derive the physical size.
-        psize = round(lsize[0] * ratio + 0.01), round(lsize[1] * ratio + 0.01)
-        self._set_size_info(psize, ratio)
+        pwidth = round(lsize[0] * ratio + 0.01)
+        pheight = round(lsize[1] * ratio + 0.01)
+        self._size_info.set_physical_size(pwidth, pheight, ratio)
 
     def _on_key_down(self, event: wx.KeyEvent):
         char_str = self._get_char_from_event(event)
@@ -420,7 +450,8 @@ class WxRenderWidget(BaseRenderCanvas, wx.Window):
 
         ev = {
             "event_type": "char",
-            "char_str": char_str,
+            "data": char_str,
+            "char_str": char_str,  # compat, remove few months from nov '25
             "modifiers": None,
         }
         self.submit_event(ev)
@@ -478,17 +509,24 @@ class WxRenderWidget(BaseRenderCanvas, wx.Window):
             )
 
         if event_type == "wheel":
-            delta = event.GetWheelDelta()
             axis = event.GetWheelAxis()
             rotation = event.GetWheelRotation()
+
+            # This is a little magic... it aims to match the scroll speed the Qt
+            # backend in a cross-platform way... It looks like just using the
+            # rotation produces a similar scroll experience, except it's rather
+            # slow/sluggish on MacOS for some reason, so we use a multiplier to
+            # correct that. Note that the non-linear scrolling on MacOS means
+            # that the exact gain does not even matter so much ...
+            gain = 2 if sys.platform == "darwin" else 1
 
             dx = 0
             dy = 0
 
             if axis == wx.MOUSE_WHEEL_HORIZONTAL:
-                dx = delta * rotation
+                dx = gain * rotation
             elif axis == wx.MOUSE_WHEEL_VERTICAL:
-                dy = delta * rotation
+                dy = gain * rotation
 
             ev.update({"dx": -dx, "dy": -dy})
 
@@ -536,40 +574,43 @@ class WxRenderWidget(BaseRenderCanvas, wx.Window):
                 self._pointer_inside = False
                 self.submit_event(ev)
 
+    def _on_close(self, _event):
+        self.close()
 
-class WxRenderCanvas(WrapperRenderCanvas, wx.Frame):
-    """A toplevel wx Frame providing a render canvas."""
+
+class WxRenderFrame(wx.Frame):
+    """Stub class to identify that the frame is from rendercanvas."""
+
+    pass
+
+
+class WxRenderCanvas(WrapperRenderCanvas):
+    """A toplevel canvas (wrapping a wx.Frame that contains a WxRenderWidget)."""
 
     # Most of this is proxying stuff to the inner widget.
 
     def __init__(self, parent=None, **kwargs):
-        # There needs to be an application before any widget is created.
-        loop._rc_init()
         # Any kwargs that we want to pass to *this* class, must be explicitly
         # specified in the signature. The rest goes to the subwidget.
-        super().__init__(parent)
 
-        self._subwidget = WxRenderWidget(parent=self, **kwargs)
+        # There needs to be an application before any widget is created.
+        loop._rc_init()
 
-        self.Bind(wx.EVT_CLOSE, lambda e: self.Destroy())
+        self._frame = WxRenderFrame(parent)
+        self._subwidget = WxRenderWidget(parent=self._frame, **kwargs)
 
-        self.Show()
+        self._frame.Bind(wx.EVT_CLOSE, weakbind(self._on_close))
+        self._frame.Show()
+
         self._final_canvas_init()
 
-    # wx methods
+    def _on_close(self, _event):
+        self.close()
 
-    def Destroy(self):  # noqa: N802 - this is a wx method
-        self._subwidget._is_closed = True
-        super().Destroy()
-
-        # wx stops running its loop as soon as the last canvas closes.
-        # So when that happens, we manually run the loop for a short while
-        # so that we can clean up properly
-        if not self._subwidget._rc_canvas_group.get_canvases():
-            etime = time.perf_counter() + 0.15
-            while time.perf_counter() < etime:
-                time.sleep(0.01)
-                loop.process_wx_events()
+    @property
+    def frame(self):
+        """The wx.Frame object that this class wraps."""
+        return self._frame
 
 
 # Make available under a name that is the same for all gui backends

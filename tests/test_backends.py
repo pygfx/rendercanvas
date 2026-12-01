@@ -81,6 +81,11 @@ class Module:
                     name = statement.targets[0].id
                     if name.startswith("_rc_"):
                         rc_methods.add(name)
+            elif isinstance(statement, ast.AnnAssign):
+                if isinstance(statement.target, ast.Name):
+                    name = statement.target.id
+                    if name.startswith("_rc_"):
+                        rc_methods.add(name)
         return rc_methods
 
     def check_rc_methods(self, rc_methods, ref_rc_methods):
@@ -177,7 +182,7 @@ def test_base_module():
     canvas_class = m.names["BaseRenderCanvas"]
     m.check_canvas(canvas_class)
 
-    m = Module("_loop")
+    m = Module("core/loop")
 
     loop_class = m.names["BaseLoop"]
     m.check_loop(loop_class)
@@ -248,6 +253,30 @@ def test_glfw_module():
     assert m.names["loop"]
 
 
+def test_pyodide_module():
+    m = Module("pyodide")
+
+    canvas_class = m.get_canvas_class()
+    m.check_canvas(canvas_class)
+    assert canvas_class.name == "PyodideRenderCanvas"
+
+
+def test_http_module():
+    m = Module("http")
+
+    canvas_class = m.get_canvas_class()
+    m.check_canvas(canvas_class)
+    assert canvas_class.name == "HttpRenderCanvas"
+
+
+def test_anywidget_module():
+    m = Module("anywidget")
+
+    canvas_class = m.get_canvas_class()
+    m.check_canvas(canvas_class)
+    assert canvas_class.name == "AnywidgetRenderCanvas"
+
+
 def test_jupyter_module():
     m = Module("jupyter")
 
@@ -306,6 +335,14 @@ def test_wx_module():
     loop_class = m.get_loop_class()
     m.check_loop(loop_class)
     assert loop_class.name == "WxLoop"
+
+
+def test_terminal_module():
+    m = Module("terminal")
+
+    canvas_class = m.get_canvas_class()
+    m.check_canvas(canvas_class)
+    assert canvas_class.name == "TerminalRenderCanvas"
 
 
 if __name__ == "__main__":

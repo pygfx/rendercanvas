@@ -11,28 +11,18 @@ __all__ = ["GlfwRenderCanvas", "RenderCanvas", "loop"]
 
 import sys
 import time
+import warnings
 
 import glfw
 
-from .base import BaseRenderCanvas, BaseCanvasGroup
 from .asyncio import loop
-from ._coreutils import SYSTEM_IS_WAYLAND, weakbind, logger
-
+from .base import BaseCanvasGroup, BaseRenderCanvas
+from .core.coreutils import weakbind
 
 # Make sure that glfw is new enough
 glfw_version_info = tuple(int(i) for i in glfw.__version__.split(".")[:2])
 if glfw_version_info < (1, 9):
     raise ImportError("rendercanvas requires glfw 1.9 or higher.")
-
-# Do checks to prevent pitfalls on hybrid Xorg/Wayland systems
-api_is_wayland = False
-if sys.platform.startswith("linux") and SYSTEM_IS_WAYLAND:
-    if not hasattr(glfw, "get_x11_window"):
-        # Probably glfw was imported before this module, so we missed our chance
-        # to set the env var to make glfw use x11.
-        api_is_wayland = True
-        logger.warning("Using GLFW with Wayland, which is experimental.")
-
 
 # Some glfw functions are not always available
 set_window_content_scale_callback = lambda *args: None
@@ -119,38 +109,60 @@ CURSOR_MAP = {
 }
 
 
-def get_glfw_present_methods(window):
+def get_glfw_present_info(window):
     if sys.platform.startswith("win"):
         return {
-            "screen": {
-                "platform": "windows",
-                "window": int(glfw.get_win32_window(window)),
-            }
+            "method": "screen",
+            "platform": "windows",
+            "window": int(glfw.get_win32_window(window)),
         }
+
     elif sys.platform.startswith("darwin"):
         return {
-            "screen": {
-                "platform": "cocoa",
-                "window": int(glfw.get_cocoa_window(window)),
-            }
+            "method": "screen",
+            "platform": "cocoa",
+            "window": int(glfw.get_cocoa_window(window)),
         }
+
     elif sys.platform.startswith("linux"):
-        if api_is_wayland:
+        # When the respective platform (X11 or Wayland) is not initialized, glfw emits a GLFWError warning and returns None. We treat None as "backend not active" here so that the warning carries no actionable information for the caller.
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", glfw.GLFWError)
+            wayland_display = (
+                glfw.get_wayland_display()
+                if hasattr(glfw, "get_wayland_display")
+                else None
+            )
+
+        if wayland_display is not None:
             return {
-                "screen": {
-                    "platform": "wayland",
-                    "window": int(glfw.get_wayland_window(window)),
-                    "display": int(glfw.get_wayland_display()),
-                }
+                "method": "screen",
+                "platform": "wayland",
+                "window": int(glfw.get_wayland_window(window)),
+                "display": int(wayland_display),
             }
-        else:
+
+        # fall back to X11 if obtaining a wayland window handle fails (e.g. if Wayland is not available)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", glfw.GLFWError)
+            x11_display = (
+                glfw.get_x11_display() if hasattr(glfw, "get_x11_display") else None
+            )
+        if x11_display is not None:
             return {
-                "screen": {
-                    "platform": "x11",
-                    "window": int(glfw.get_x11_window(window)),
-                    "display": int(glfw.get_x11_display()),
-                }
+                "method": "screen",
+                "platform": "x11",
+                "window": int(glfw.get_x11_window(window)),
+                "display": int(x11_display),
             }
+
+        raise RuntimeError(
+            "Cannot get GLFW surface info on Linux: neither a Wayland nor "
+            "an X11 display handle is available. "
+            "Make sure a display server is running and the matching glfw "
+            "library variant is installed."
+        )
+
     else:
         raise RuntimeError(f"Cannot get GLFW surface info on {sys.platform}.")
 
@@ -192,14 +204,9 @@ class GlfwRenderCanvas(BaseRenderCanvas):
 
     _rc_canvas_group = GlfwCanvasGroup(loop)
 
-    def __init__(self, *args, present_method=None, **kwargs):
+    def __init__(self, *args, **kwargs):
         enable_glfw()
         super().__init__(*args, **kwargs)
-
-        if present_method == "bitmap":
-            logger.warning(
-                "Ignoring present_method 'bitmap'; glfw can only render to screen"
-            )
 
         # Set window hints
         glfw.window_hint(glfw.CLIENT_API, glfw.NO_API)
@@ -231,8 +238,7 @@ class GlfwRenderCanvas(BaseRenderCanvas):
         self._key_modifiers = ()
         self._pointer_buttons = ()
         self._pointer_pos = 0, 0
-        self._pointer_inside = None
-        self._pointer_lock = False
+        self._pointer_inside: bool | None = None  # None means locked/pending
         self._double_click_state = {"clicks": 0}
         glfw.set_mouse_button_callback(self._window, weakbind(self._on_mouse_button))
         glfw.set_cursor_pos_callback(self._window, weakbind(self._on_cursor_pos))
@@ -257,8 +263,15 @@ class GlfwRenderCanvas(BaseRenderCanvas):
 
     def _on_iconify(self, window, iconified):
         self._is_minimized = bool(iconified)
-        if not self._is_minimized:
-            self._rc_request_draw()
+        self._set_visible(not iconified)
+
+    def _is_pointer_inside(self):
+        # If _pointer_inside is None (i.e. pending) we see if we recover it when its inside.
+        # Note this means we can have an enter events with no leave event. Let's look at that when we revisit events.
+        if self._pointer_inside is None and self._window is not None:
+            if glfw.get_window_attrib(self._window, glfw.HOVERED):
+                self._on_cursor_enter(self._window, True)
+        return self._pointer_inside
 
     def _determine_size(self):
         if self._window is None:
@@ -269,10 +282,10 @@ class GlfwRenderCanvas(BaseRenderCanvas):
         # on some systems and in logical-pixels on other, we use the
         # framebuffer size and pixel ratio to derive the logical size.
         pixel_ratio = get_window_content_scale(self._window)[0]
-        psize = get_physical_size(self._window)
+        pwidth, pheight = get_physical_size(self._window)
 
         self._pixel_ratio = pixel_ratio  # store
-        self._set_size_info(psize, pixel_ratio)
+        self._size_info.set_physical_size(pwidth, pheight, pixel_ratio)
 
     def _on_want_close(self, *args):
         # Called when the user attempts to close the window, for example by clicking the close widget in the title bar.
@@ -299,7 +312,7 @@ class GlfwRenderCanvas(BaseRenderCanvas):
         psize = glfw.get_framebuffer_size(self._window)
 
         # Apply
-        screen_ratio = ssize[0] / psize[0]
+        screen_ratio = ssize[0] / (psize[0] or 1)
         glfw.set_window_size(
             self._window,
             int(new_logical_size[0] * pixel_ratio * screen_ratio),
@@ -318,16 +331,24 @@ class GlfwRenderCanvas(BaseRenderCanvas):
             self._is_in_poll_events = False
         self._maybe_close()
 
-    def _rc_get_present_methods(self):
-        return get_glfw_present_methods(self._window)
+    def _rc_get_present_info(self, present_methods):
+        if "screen" in present_methods:
+            return get_glfw_present_info(self._window)
+        else:
+            return None  # raises error
 
     def _rc_request_draw(self):
-        if not self._is_minimized:
-            loop = self._rc_canvas_group.get_loop()
-            loop.call_soon(self._draw_frame_and_present)
+        self._time_to_draw()
 
-    def _rc_force_draw(self):
-        self._draw_frame_and_present()
+    def _rc_request_paint(self):
+        loop = self._rc_canvas_group.get_loop()
+        loop.call_soon(self._paint)
+
+    def _rc_force_paint(self):
+        self._paint()
+
+    def _paint(self):
+        self._time_to_paint()
 
     def _rc_present_bitmap(self, **kwargs):
         raise NotImplementedError()
@@ -341,17 +362,14 @@ class GlfwRenderCanvas(BaseRenderCanvas):
         self._set_logical_size((float(width), float(height)))
 
     def _rc_close(self):
-        if self._window is not None:
-            glfw.destroy_window(self._window)  # not just glfw.hide_window
-            self._window = None
-            self.submit_event({"event_type": "close"})
+        if self._window is None:
+            return
+        glfw.destroy_window(self._window)  # not just glfw.hide_window
+        self._window = None
         # If this is the last canvas to close, the loop will stop, and glfw will not be polled anymore.
         # But on some systems glfw needs a bit of time to properly close the window.
         if not self._rc_canvas_group.get_canvases():
             poll_glfw_briefly(0.05)
-
-    def _rc_get_closed(self):
-        return self._window is None
 
     def _rc_set_title(self, title):
         if self._window is not None:
@@ -388,11 +406,10 @@ class GlfwRenderCanvas(BaseRenderCanvas):
             self._determine_size()
         finally:
             self._changing_pixel_ratio = False
-        self.request_draw()
 
     def _on_size_change(self, *args):
+        self._pointer_inside = None  # re-establish by explicit check
         self._determine_size()
-        self.request_draw()
         # During a resize, the glfw.poll_events() function blocks, so
         # our event-loop is on pause. However, glfw still sends resize
         # events, and we can use these to draw, to get a smoother
@@ -401,7 +418,7 @@ class GlfwRenderCanvas(BaseRenderCanvas):
         # that rely on the event-loop are paused (only animations
         # updated in the draw callback are alive).
         if self._is_in_poll_events and not self._is_minimized:
-            self._draw_frame_and_present()
+            self._time_to_paint()
 
     def _on_mouse_button(self, window, but, action, mods):
         # Map button being changed, which we use to update self._pointer_buttons.
@@ -417,15 +434,12 @@ class GlfwRenderCanvas(BaseRenderCanvas):
         }
         button = button_map.get(but, 0)
 
-        # Handler pointer locking
-        if self._pointer_lock:
-            if action == glfw.RELEASE:
-                self._pointer_lock = False
-            return
-        elif not self._pointer_inside:
+        # Handle pointer locking
+        pointer_inside = self._is_pointer_inside()
+        if not pointer_inside:
             if action == glfw.PRESS:
                 # This press is to select the window (regaining focus)
-                self._pointer_lock = True
+                self._pointer_inside = None  # means 'locked'
                 return
 
         if action == glfw.PRESS:
@@ -462,7 +476,7 @@ class GlfwRenderCanvas(BaseRenderCanvas):
         # If a sequence of down-up-down-up is made in nearly the same
         # spot, and within a short time, we emit the double-click event.
 
-        if self._pointer_lock:
+        if self._pointer_inside is None:
             return
 
         x, y = self._pointer_pos[0], self._pointer_pos[1]
@@ -511,16 +525,12 @@ class GlfwRenderCanvas(BaseRenderCanvas):
             self.submit_event(ev)
 
     def _on_cursor_pos(self, window, x, y):
-        if self._pointer_lock:
+        pointer_inside = self._is_pointer_inside()
+        if pointer_inside is None:
             return
 
-        # Maybe trigger initial enter
-        if self._pointer_inside is None:
-            if glfw.get_window_attrib(window, glfw.HOVERED):
-                self._on_cursor_enter(window, True)
-
         # Only process move events if inside or if drag-tracking
-        if not (self._pointer_inside or self._pointer_buttons):
+        if not (pointer_inside or self._pointer_buttons):
             return
 
         # Store pointer position in logical coordinates
@@ -606,7 +616,8 @@ class GlfwRenderCanvas(BaseRenderCanvas):
         # Undocumented char event to make imgui work, see https://github.com/pygfx/wgpu-py/issues/530
         ev = {
             "event_type": "char",
-            "char_str": chr(char),
+            "data": chr(char),
+            "char_str": chr(char),  # compat, remove few months from nov '25
             "modifiers": tuple(self._key_modifiers),
         }
         self.submit_event(ev)

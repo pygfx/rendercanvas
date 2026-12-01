@@ -2,6 +2,8 @@
 [![Documentation Status](https://readthedocs.org/projects/rendercanvas/badge/?version=stable)](https://rendercanvas.readthedocs.io)
 [![PyPI version](https://badge.fury.io/py/rendercanvas.svg)](https://badge.fury.io/py/rendercanvas)
 [![EffVer Versioning](https://img.shields.io/badge/version_scheme-EffVer-0097a7)](https://jacobtomlinson.dev/effver)
+[![Zenodo badge](https://zenodo.org/badge/DOI/10.5281/zenodo.18922945.svg)](https://doi.org/10.5281/zenodo.18922945)
+
 
 <h1 align="center"><img src="https://github.com/user-attachments/assets/74ddfc1e-03ae-4965-afe9-8697ec4614b5" height="128"><br>rendercanvas</h1>
 
@@ -21,23 +23,35 @@ See how the two windows above look the same? That's the idea; they also look the
 same to the code that renders to them. Yet, the GUI systems are very different
 (Qt vs glfw in this case). Now that's a powerful abstraction!
 
-Coming from `wgpu.gui`? Check [from_wgpu_canvas.md](from_wgpu_canvas.md).
 
 
 ## Purpose
 
-* Provide a generic canvas API to render to.
-* Provide an event loop for scheduling events and draws.
-* Provide a simple but powerful event system with standardized event objects.
-* Provide various canvas implementations:
-  * One that is light and easily installed (glfw).
-  * For various GUI libraries (e.g. qt and wx), so visuzalizations can be embedded in a GUI.
-  * For specific platforms (e.g. Jupyter, browser).
+Providing a generic API for:
 
+* managing a canvas window ([`BaseRenderCanvas`](https://rendercanvas.readthedocs.io/stable/api.html)).
+* presenting rendered results with `wgpu` ([`WgpuContext`](https://rendercanvas.readthedocs.io/stable/contexts.html#rendercanvas.contexts.WgpuContext)).
+* presenting rendered results as a bitmap ([`BitmapContext`](https://rendercanvas.readthedocs.io/stable/contexts.html#rendercanvas.contexts.BitmapContext)).
+* working with events that have standardized behavior.
 
-The main use-case is rendering with [wgpu](https://github.com/pygfx/wgpu-py),
-but ``rendercanvas``can be used by anything that can render based on a window-id or
-by producing bitmap images.
+The following backends are currently available:
+
+* `auto` - automatically selects an appropriate backend.
+* `glfw` - a native desktop window.
+* `offscreen` - for offscreen rendering.
+* `terminal` - to render in the terminal (e.g. over SSH).
+* `qt` (`pyside6` / `pyside2` / `pyqt6` / `pyqt5`) - to embed a render canvas in a qt GUI.
+* `wx` - to embed a render canvas in a wx GUI.
+* `anywidget` - for notebooks like Jupyter, VSCode, and Marimo.
+* `jupyter` - previous backend for notebooks that uses jupyter_rfb.
+* `http` - for server side rendering, display in a browser connected via the internet.
+* `pyodide` - to run in the browser with Pyodide or PyScript.
+
+In addition to the GUI libraries mentioned above, the following event loops are supported:
+
+  * `asyncio`
+  * `trio`
+  * `raw`
 
 
 ## Installation
@@ -61,13 +75,15 @@ import numpy as np
 from rendercanvas.auto import RenderCanvas, loop
 
 canvas = RenderCanvas(update_mode="continuous")
-context = canvas.get_context("bitmap")
+context = canvas.get_bitmap_context()
+
 
 @canvas.request_draw
 def animate():
     w, h = canvas.get_logical_size()
     bitmap = np.random.uniform(0, 255, (h, w)).astype(np.uint8)
     context.set_bitmap(bitmap)
+
 
 loop.run()
 ```
@@ -92,8 +108,8 @@ Embed in a Qt application:
 from PySide6 import QtWidgets
 from rendercanvas.qt import QRenderWidget
 
-class Main(QtWidgets.QWidget):
 
+class Main(QtWidgets.QWidget):
     def __init__(self):
         super().__init__()
 
@@ -109,8 +125,8 @@ app.exec()
 
 ## Async or not async
 
-We support both; a render canvas can be used in a fully async setting using e.g. Asyncio or Trio, or in an event-drived framework like Qt.
-If you like callbacks, ``loop.call_later()`` always works. If you like async, use ``loop.add_task()``. Event handlers can always be async.
+We support both; a render canvas can be used in a fully async setting using e.g. Asyncio or Trio, or in an event-driven framework like Qt.
+If you like callbacks, ``loop.call_later()`` always works. If you like async, use ``loop.add_task()``.
 See the [docs on async](https://rendercanvas.readthedocs.io/stable/start.html#async) for details.
 
 
@@ -119,13 +135,24 @@ See the [docs on async](https://rendercanvas.readthedocs.io/stable/start.html#as
 This code is distributed under the 2-clause BSD license.
 
 
-## Developers
+## Contributing
+
+See the [contribution guide](CONTRIBUTING.md).
+
+### Development install
 
 * Clone the repo.
 * Install `rendercanvas` and developer deps using `pip install -e .[dev]`.
+
+### Quick tips
+
 * Use `ruff format` to apply autoformatting.
 * Use `ruff check` to check for linting errors.
-* Optionally, if you install [pre-commit](https://github.com/pre-commit/pre-commit/) hooks with `pre-commit install`, lint fixes and formatting will be automatically applied on `git commit`.
 * Use `pytest tests` to run the tests.
 * Use `pytest examples` to run a subset of the examples.
+* Use `pytest tests/test_backend_xx.py` to run backend-specific tests, e.g. for `glfw`, `qt`, `wx`.
+
+### Code of Conduct
+
+This repository follows the [PyGfx Code of Conduct](https://github.com/pygfx/pygfx/blob/main/CODE_OF_CONDUCT.md)
 
