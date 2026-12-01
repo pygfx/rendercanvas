@@ -37,9 +37,7 @@ html = """<!DOCTYPE html>
 </head>
 <body style='margin:0'>
 
-    <div id='canvas' class=''
-        style='display:block; width:100vw; height:min(100vh,80vw); --line-thickness:0'
-    >
+    <div id='canvas' class='' style='display:block; width:100vw; height:min(100vh,80vw); --line-thickness:0' >
         Loading ...
     </div>
 
