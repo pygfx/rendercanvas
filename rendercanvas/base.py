@@ -183,7 +183,7 @@ class BaseRenderCanvas:
         self._size_info = SizeInfo()
 
         # Events and scheduler
-        self._events = EventEmitter()
+        self._events = EventEmitter(size_info=self._size_info)
         self.__scheduler = None
         if self._rc_canvas_group is None:
             pass  # No scheduling, not even grouping

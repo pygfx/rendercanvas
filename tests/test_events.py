@@ -5,6 +5,7 @@ Test the EventEmitter.
 import time
 
 from rendercanvas.core.events import EventEmitter, EventType
+from rendercanvas.core.size import SizeInfo
 from testutils import run_tests
 import pytest
 
@@ -326,6 +327,53 @@ def test_merging_events():
     # Key events are not merged
     assert events[5]["value"] == 1
     assert events[6]["value"] == 2
+
+
+def test_events_zoom_transform():
+    si = SizeInfo()
+    si.set_physical_size(200, 100, 2.0)
+    ee = EventEmitter(si)
+
+    events = []
+
+    @ee.add_handler("pointer_move", "pointer_down", "wheel", "resize")
+    def handler(event):
+        events.append(event)
+
+    # No zoom: positions pass through unchanged
+    ee.submit({"event_type": "pointer_move", "x": 100, "y": 50, "modifiers": ()})
+    ee.submit({"event_type": "resize", "width": 200, "height": 100})
+
+    # With zoom, positions and wheel deltas are divided by the zoom factor
+    si.set_zoom(2.0)
+    ee.submit({"event_type": "pointer_move", "x": 100, "y": 50, "modifiers": ()})
+    ee.submit(
+        {
+            "event_type": "pointer_down",
+            "x": 10,
+            "y": 8,
+            "touches": {"a": {"x": 8.0, "y": 4.0}},
+        }
+    )
+    ee.submit({"event_type": "wheel", "dx": 10, "dy": -4, "x": 100, "y": 50})
+    ee.submit({"event_type": "wheel", "dx": 10, "dy": -4, "x": 100, "y": 50})
+    ee.submit({"event_type": "resize", "width": 200, "height": 100})
+
+    ee.flush()
+
+    assert len(events) == 6
+    # zoom == 1: unchanged
+    assert events[0]["x"] == 100 and events[0]["y"] == 50
+    assert events[1]["width"] == 200  # resize is not scaled
+    # zoom == 2
+    assert events[2]["x"] == 50 and events[2]["y"] == 25
+    assert events[3]["x"] == 5 and events[3]["y"] == 4
+    assert events[3]["touches"]["a"]["x"] == 4.0
+    assert events[3]["touches"]["a"]["y"] == 2.0
+    # two merged wheel events, each scaled by 0.5
+    assert events[4]["dx"] == 10 and events[4]["dy"] == -4
+    assert events[4]["x"] == 50 and events[4]["y"] == 25
+    assert events[5]["width"] == 200
 
 
 def test_mini_benchmark():
