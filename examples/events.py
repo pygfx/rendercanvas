@@ -55,7 +55,7 @@ def draw():
 
     font_size = 16
     line_height = font_size * 1.25
-    font = ImageFont.load_default(size=font_size * ratio)
+    font = ImageFont.load_default(size=max(1, font_size * ratio))
 
     x = 10.0 * ratio
     y = 0.0

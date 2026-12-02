@@ -113,6 +113,51 @@ def test_size_info_zoom():
     assert si["pixel_ratio"] == 2.0
 
 
+def test_size_info_clipping():
+    si = SizeInfo()
+    si.set_physical_size(1000, 500, 2.0)
+    assert si["pixel_ratio"] == 2.0
+
+    # Zoom is clipped to [0.2, 5.0]; the clipped value is stored and returned
+    assert si.set_zoom(0.2) == 0.2
+    assert si["zoom"] == 0.2
+    assert si["pixel_ratio"] == 0.4
+
+    assert si.set_zoom(5.0) == 5.0
+    assert si["zoom"] == 5.0
+    assert si["pixel_ratio"] == 10.0
+    assert si["logical_size"] == (100.0, 50.0)
+
+    assert si.set_zoom(0) == 0.2
+    assert si.set_zoom(-100) == 0.2
+    assert si.set_zoom(0.199) == 0.2
+    assert si["zoom"] == 0.2
+
+    assert si.set_zoom(100) == 5.0
+    assert si.set_zoom(5.001) == 5.0
+    assert si["zoom"] == 5.0
+
+    # Resolution scale is clipped to [0.1, 1.0]; the clipped value is stored and returned
+    si.set_zoom(1.0)
+    assert si.set_resolution_scale(0.1) == 0.1
+    assert si["resolution_scale"] == 0.1
+    assert si["physical_size"] == (100, 50)
+    assert si["pixel_ratio"] == 0.2
+
+    assert si.set_resolution_scale(1.0) == 1.0
+    assert si["physical_size"] == (1000, 500)
+    assert si["pixel_ratio"] == 2.0
+
+    assert si.set_resolution_scale(0) == 0.1
+    assert si.set_resolution_scale(-3) == 0.1
+    assert si.set_resolution_scale(0.099) == 0.1
+    assert si["resolution_scale"] == 0.1
+
+    assert si.set_resolution_scale(2) == 1.0
+    assert si.set_resolution_scale(1.5) == 1.0
+    assert si["resolution_scale"] == 1.0
+
+
 class MyRenderCanvas(BaseRenderCanvas):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

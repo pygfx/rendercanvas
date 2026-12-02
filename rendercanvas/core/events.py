@@ -9,6 +9,7 @@ from typing import Callable
 
 from .coreutils import log_exception
 from .enums import EventType
+from .size import SizeInfoDictType
 
 valid_event_types = set(EventType)
 
@@ -17,6 +18,9 @@ class EventEmitter:
     """The EventEmitter stores event handlers, collects incoming events, and dispatched them.
 
     Subsequent events of ``event_type`` 'pointer_move' and 'wheel' are merged.
+
+    If a size_info dict is given, the positions of events are scaled with the zoom factor, to
+    transform from native logic pixels to canvas logical pixels.
     """
 
     _EVENTS_THAT_MERGE = {
@@ -34,7 +38,8 @@ class EventEmitter:
         },
     }
 
-    def __init__(self):
+    def __init__(self, *, size_info: SizeInfoDictType | None = None):
+        self._size_info = size_info
         self._pending_events = deque()
         self._event_handlers = defaultdict(list)
         self._closed = False
@@ -147,6 +152,7 @@ class EventEmitter:
         if event_type not in valid_event_types:
             raise ValueError(f"Submitting with invalid event_type: '{event_type}'")
 
+        self._apply_zoom(event)
         event.setdefault("time_stamp", time.perf_counter())
         event_merge_info = self._EVENTS_THAT_MERGE.get(event_type, None)
 
@@ -167,6 +173,25 @@ class EventEmitter:
                         event[key] += last_event.get(key, 0)
 
         self._pending_events.append(event)
+
+    def _apply_zoom(self, event):
+        # Event positions are in logical pixels, but need to be corrected for the zoom factor.
+        si = self._size_info
+        if si is None:
+            return
+        zoom = si["zoom"]
+        if zoom == 1.0:
+            return
+        scale = 1.0 / zoom
+        for key in ("x", "y"):
+            if key in event:
+                event[key] *= scale
+        touches = event.get("touches")
+        if touches:
+            for touch in touches.values():
+                for key in ("x", "y"):
+                    if key in touch:
+                        touch[key] *= scale
 
     def flush(self):
         """Dispatch all pending events.
