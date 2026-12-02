@@ -344,7 +344,7 @@ def test_events_zoom_transform():
     ee.submit({"event_type": "pointer_move", "x": 100, "y": 50, "modifiers": ()})
     ee.submit({"event_type": "resize", "width": 200, "height": 100})
 
-    # With zoom, positions and wheel deltas are divided by the zoom factor
+    # With zoom, positions are divided by the zoom factor (wheel deltas are not)
     si.set_zoom(2.0)
     ee.submit({"event_type": "pointer_move", "x": 100, "y": 50, "modifiers": ()})
     ee.submit(
@@ -370,8 +370,8 @@ def test_events_zoom_transform():
     assert events[3]["x"] == 5 and events[3]["y"] == 4
     assert events[3]["touches"]["a"]["x"] == 4.0
     assert events[3]["touches"]["a"]["y"] == 2.0
-    # two merged wheel events, each scaled by 0.5
-    assert events[4]["dx"] == 10 and events[4]["dy"] == -4
+    # two merged wheel events; dx/dy are not scaled, only the position
+    assert events[4]["dx"] == 20 and events[4]["dy"] == -8
     assert events[4]["x"] == 50 and events[4]["y"] == 25
     assert events[5]["width"] == 200
 
