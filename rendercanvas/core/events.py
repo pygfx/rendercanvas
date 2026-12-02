@@ -183,7 +183,7 @@ class EventEmitter:
         if zoom == 1.0:
             return
         scale = 1.0 / zoom
-        for key in ("x", "y", "dx", "dy"):
+        for key in ("x", "y"):
             if key in event:
                 event[key] *= scale
         touches = event.get("touches")
