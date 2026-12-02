@@ -75,29 +75,44 @@ class SizeInfo(dict):
         # We mark as changed unconditionally; it's up to the backend to avoid unnecessary calls.
         self["changed"] = True
 
-    def set_resolution_scale(self, scale: float):
-        """Set the resolution scale, so the produced bitmap has a lower than native resolution for performance.
+    def set_resolution_scale(self, scale: float) -> float:
+        """Set the resolution scale, so the produced bitmap has a lower than native resolution.
 
-        With a scale factor smaller than native, this will reduce both the `physical_size` and `pixel_ratio`.
-        This is very similar to the resolution scale feature in games that trades image quality over performance.
-        The most common application would be to use a scale of 0.5 on HiDPI displays to mimic a normal display.
+        The given value is clipped to ``[0.1, 1.0]``.
 
-        Intended to improve performance for remote backends. Use for bitmap present only; screen present will
-        fail on mismatched texture size.
+        Can only be used with bitmap-present; screen present will fail with mismatched texture sizes.
 
-        This method is not readly accessible via ``canvas.set_zoom()``, since it is bitmap only. Canvas backends
-        that are stricly tight to bitmaps can expose it publicly.
+        Intended to improve performance for remote backends.
+        This is very similar to the resolution-scale feature in games that trades image quality
+        for performance. The most common application would be to use a scale of 0.5 on HiDPI
+        displays to mimic a normal display.
+
+
+        Technically, with a scale smaller than one, both the `physical_size` and `pixel_ratio` are reduced.
+
+        This method is not readly accessible via ``canvas.set_zoom()``, since it is bitmap only.
+        Canvas backends that only present via bitmaps can expose it publicly.
         """
-        self["resolution_scale"] = max(0.01, min(100.0, float(scale)))
+        scale = max(0.1, min(1.0, float(scale)))
+        self["resolution_scale"] = scale
         self._resolve()
+        return scale
 
-    def set_zoom(self, zoom: float):
-        """Set the zoom factor, so that everything is rendered at a bigger scale.
+    def set_zoom(self, zoom: float) -> float:
+        """Set the zoom factor, so that everything is rendered at a different scale.
 
-        With a zoom factor larger than 1, this increases the `pixel_ratio` and reduces the `logical_size`.
+        The given value is clipped to ``[0.2, 5.0]``.
+
+        Intended to scale all content that is expressed in logical pixels.
         This is very similar to the zoom utility in browsers.
+
+        Technically, with a zoom factor larger than 1, the `pixel_ratio` is increased,
+        and the `logical_size` decreased.
 
         This method is accessible via ``canvas.set_zoom()``.
         """
-        self["zoom"] = max(0.01, min(100.0, float(zoom)))
+        # Firefox clips to 20%-500%, Chrome to 25%-500%
+        zoom = max(0.2, min(5.0, float(zoom)))
+        self["zoom"] = zoom
         self._resolve()
+        return zoom

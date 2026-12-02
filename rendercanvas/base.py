@@ -699,15 +699,17 @@ class BaseRenderCanvas:
         """
         return self._size_info["pixel_ratio"]
 
-    def set_zoom(self, zoom: float) -> None:
-        """Set the canvas zoom factor.
+    def set_zoom(self, zoom: float) -> float:
+        """Set the canvas zoom factor (between 0.2 - 5.0).
 
         The zoom factor is similar to the zoom setting in browsers; it's a
         fraction (in browsers it's a percentage) that can be used to enlarge
         rendered objects that are sized in logical pixels (e.g. text and line thicknesses).
         Increasing the zoom factor reduces the logical size of the canvas.
+
+        Returns the clipped zoom value.
         """
-        self._size_info.set_zoom(zoom)
+        return self._size_info.set_zoom(zoom)
 
     def close(self) -> None:
         """Close the canvas."""
