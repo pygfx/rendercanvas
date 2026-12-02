@@ -175,7 +175,7 @@ class EventEmitter:
         self._pending_events.append(event)
 
     def _apply_zoom(self, event):
-        # Event positions are in logical pixels, but need to be corrected for canvas the zoom factor.
+        # Event positions are in logical pixels, but need to be corrected for the zoom factor.
         si = self._size_info
         if si is None:
             return
