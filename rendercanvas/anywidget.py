@@ -4,19 +4,18 @@ A backend based on anywidget, supporting canvases inside a large variety of note
 
 __all__ = ["AnywidgetRenderCanvas", "RenderCanvas", "loop"]
 
-import asyncio
 import time
+import asyncio
+import logging
 from base64 import encodebytes
 from importlib.resources import files as resource_files
 
 import anywidget
-import numpy as np
 from IPython.display import HTML, display
 from traitlets import Bool, Dict, Int, Unicode
 
 from .asyncio import loop
 from .base import BaseCanvasGroup, BaseRenderCanvas, logger
-from .core.encoders import CAN_JPEG, encode_array
 from .core.events import valid_event_types
 
 
@@ -32,6 +31,30 @@ def _load_js_and_css():
 
 
 JS, CSS = _load_js_and_css()
+
+
+# "Errors should never pass silently." But the notebook does not care about that rule;
+# it swallows stdout when it cannot determine what cell it belongs to.
+# So we setup an output widget and direct our logger output to it, so that any exceptions in
+# our system become visible. When debugging in the notebook, use logger.warning()
+class IpywidgetsOutputHandler(logging.Handler):
+    def emit(self, record):
+        try:
+            msg = self.format(record)
+            out_widget.append_stderr(msg + "\n")
+        except Exception:
+            self.handleError(record)
+
+
+try:
+    import ipywidgets
+except ImportError:
+    ipywidgets = None
+    out_widget = None
+else:
+    out_widget = ipywidgets.Output()
+    display(out_widget)
+    logger.addHandler(IpywidgetsOutputHandler())
 
 
 class AnywidgetCanvasGroup(BaseCanvasGroup):
@@ -66,7 +89,6 @@ class AnywidgetRenderCanvas(BaseRenderCanvas, anywidget.AnyWidget):
     _cursor = Unicode("default").tag(sync=True)
     # Server only
     _max_buffered_frames = Int(2, min=1)
-    _quality = Int(80, min=1, max=100)
 
     def __init__(self, *args, **kwargs):
         # This backend's default title is empty
@@ -78,19 +100,20 @@ class AnywidgetRenderCanvas(BaseRenderCanvas, anywidget.AnyWidget):
         self._rfb_frame_index = 0
         self._rfb_last_confirmed_index = 0
         self._rfb_warned_png = False
-        self._rfb_lossless_draw_info = None
+        self._rfb_lossless_draw_handle = None
         self._rfb_last_resize_event = None
         self._rfb_pending_snapshot_display = None
 
         self._last_set_logical_size = 100, 100
         self._use_websocket = True  # Could be a prop, private for now
 
+        # We use jpeg, but switch to png for one frame to do a lossless draw once the rendering turns static
+        self._encoding_params = {"codec": "jpeg", "quality": 80, "subsampling": "420"}
+
         self.reset_stats()
         self.on_msg(self._rfb_handle_msg)
-        self.observe(
-            self._rfb_schedule_maybe_draw,
-            names=["_frame_feedback", "_has_visible_views"],
-        )
+        self.observe(self._rfb_on_frame_feedback, names=["_frame_feedback"])
+        self.observe(self._rfb_on_visibility_change, names=["_has_visible_views"])
 
         # Set size, title, etc.
         self._final_canvas_init()
@@ -126,18 +149,17 @@ class AnywidgetRenderCanvas(BaseRenderCanvas, anywidget.AnyWidget):
             display_id=True,
         )
 
+        self._rfb_cancel_lossless_draw()
         self._rfb_schedule_maybe_draw()
 
-    def _replace_snapshot(self, array):
+    def _replace_snapshot(self, data, mimetype):
         pending_display = self._rfb_pending_snapshot_display
         self._rfb_pending_snapshot_display = None
 
         event = self._rfb_last_resize_event or {}
-        w = event.get("width", array.shape[1])
-        h = event.get("height", array.shape[0])
+        w, h = event.get("width"), event.get("height")
 
-        mimetype, data = encode_array(array, 70)
-        src = f"data:image/{mimetype};base64," + encodebytes(data).decode()
+        src = f"data:{mimetype};base64," + encodebytes(data).decode()
         html = f"<img src='{src}' style='width:{w}px;height:{h}px;' />"
 
         pending_display.update(HTML(html))
@@ -167,7 +189,14 @@ class AnywidgetRenderCanvas(BaseRenderCanvas, anywidget.AnyWidget):
                     event["modifiers"] = tuple(event["modifiers"])
                 self.submit_event(event)
 
-    def _rfb_schedule_maybe_draw(self, *args):
+    def _rfb_on_visibility_change(self, *args):
+        self._set_visible(self._has_visible_views)
+        self._rfb_schedule_maybe_draw()
+
+    def _rfb_on_frame_feedback(self, *args):
+        self._rfb_schedule_maybe_draw()
+
+    def _rfb_schedule_maybe_draw(self):
         """Schedule _maybe_draw() to be called in a fresh event loop iteration."""
         try:
             loop = asyncio.get_running_loop()
@@ -194,93 +223,35 @@ class AnywidgetRenderCanvas(BaseRenderCanvas, anywidget.AnyWidget):
             self._rfb_draw_requested = False
             self._time_to_draw()  # -> _rc_present_bitmap -> _rfb_send_frame
 
-    def _rfb_schedule_lossless_draw(self, array, delay=0.3):
+    def _rfb_schedule_lossless_draw(self, delay=0.3):
         self._rfb_cancel_lossless_draw()
         loop = asyncio.get_running_loop()
-        handle = loop.call_later(delay, self._rfb_lossless_draw)
-        self._rfb_lossless_draw_info = array, handle
+        self._rfb_lossless_draw_handle = loop.call_later(delay, self._rfb_lossless_draw)
 
     def _rfb_cancel_lossless_draw(self):
-        if self._rfb_lossless_draw_info:
-            _, handle = self._rfb_lossless_draw_info
-            self._rfb_lossless_draw_info = None
+        self._encoding_params["codec"] = "jpeg"
+        if self._rfb_lossless_draw_handle:
+            handle = self._rfb_lossless_draw_handle
+            self._rfb_lossless_draw_handle = None
             handle.cancel()
 
     def _rfb_lossless_draw(self):
-        if self._lossless_draw_info is not None:
-            array, _ = self._rfb_lossless_draw_info
-            self._rfb_send_frame(array, True)
-
-    def _rfb_send_frame(self, array, is_lossless_redraw=False):
-        """Actually send a frame over to the client."""
-        # For considerations about performance,
-        # see https://github.com/vispy/jupyter_rfb/issues/3
-
-        quality = 100 if is_lossless_redraw else self._quality
-
-        self._rfb_frame_index += 1
-        timestamp = time.time()
-
-        # Turn array into a based64-encoded JPEG or PNG
-        t1 = time.perf_counter()
-        mimetype, data = encode_array(array, quality)
-        if self._use_websocket:
-            datas = [data]
-            data_b64 = None
-        else:
-            datas = []
-            data_b64 = f"data:{mimetype};base64," + encodebytes(data).decode()
-        t2 = time.perf_counter()
-
-        if "jpeg" in mimetype:
-            self._rfb_schedule_lossless_draw(array)
-        else:
-            self._rfb_cancel_lossless_draw()
-            # Issue png warning?
-            if quality < 100 and not CAN_JPEG and not self._rfb_warned_png:
-                self._rfb_warned_png = True
-                logger.warning(
-                    "No JPEG encoder found, using PNG instead. Install simplejpeg for better performance."
-                )
-
-        if is_lossless_redraw:
-            # No stats, also not on the confirmation of this frame
-            self._rfb_last_confirmed_index = self._rfb_frame_index
-        else:
-            # Stats
-            self._rfb_stats["img_encoding_sum"] += t2 - t1
-            self._rfb_stats["sent_frames"] += 1
-            if self._rfb_stats["start_time"] <= 0:  # Start measuring
-                self._rfb_stats["start_time"] = timestamp
-                self._rfb_last_confirmed_index = self._rfb_frame_index - 1
-
-        # Reload the output if we did not have a frame when the widget was first loaded
-        if self._rfb_pending_snapshot_display is not None:
-            self._replace_snapshot(array)
-
-        # Compose message and send
-        msg = dict(
-            type="framebufferdata",
-            mimetype=mimetype,
-            data_b64=data_b64,
-            index=self._rfb_frame_index,
-            timestamp=timestamp,
-        )
-        self.send(msg, datas)
+        if self._rfb_lossless_draw_handle is not None:
+            self._rc_request_draw()
+            self._encoding_params["codec"] = "png"
 
     # ----- related to stats
 
     def reset_stats(self):
         """Restart measuring statistics from the next sent frame."""
         self._rfb_stats = {
-            "start_time": 0,
-            "last_time": 1,
+            "start_time": 0.0,
+            "last_time": 1.0,
             "sent_frames": 0,
             "confirmed_frames": 0,
             "roundtrip_count": 0,
             "roundtrip_sum": 0,
             "delivery_sum": 0,
-            "img_encoding_sum": 0,
         }
 
     def get_stats(self):
@@ -300,14 +271,12 @@ class AnywidgetRenderCanvas(BaseRenderCanvas, anywidget.AnyWidget):
         """
         d = self._rfb_stats
         roundtrip_count_div = d["roundtrip_count"] or 1
-        sent_frames_div = d["sent_frames"] or 1
         fps_div = (d["last_time"] - d["start_time"]) or 0.001
         return {
             "sent_frames": d["sent_frames"],
             "confirmed_frames": d["confirmed_frames"],
             "roundtrip": d["roundtrip_sum"] / roundtrip_count_div,
             "delivery": d["delivery_sum"] / roundtrip_count_div,
-            "img_encoding": d["img_encoding_sum"] / sent_frames_div,
             "fps": d["confirmed_frames"] / fps_div,
         }
 
@@ -335,6 +304,7 @@ class AnywidgetRenderCanvas(BaseRenderCanvas, anywidget.AnyWidget):
             return {
                 "method": "bitmap",
                 "formats": ["rgba-u8"],
+                "encoding": self._encoding_params,
             }
         else:
             return None  # raises error
@@ -359,7 +329,52 @@ class AnywidgetRenderCanvas(BaseRenderCanvas, anywidget.AnyWidget):
 
     def _rc_present_bitmap(self, *, data, format, encoding, **kwargs):
         assert format == "rgba-u8"
-        self._rfb_send_frame(np.asarray(data))
+
+        if encoding == "jpeg":
+            mimetype = "image/jpeg"
+        elif encoding == "png":
+            mimetype = "image/png"
+        else:
+            raise RuntimeError(f"Unknown present encoding {encoding!r}")
+
+        self._rfb_frame_index += 1
+        timestamp = time.time()
+
+        # Put into buffer
+        if self._use_websocket:
+            buffers = [data]
+            data_b64 = None
+        else:
+            buffers = []
+            data_b64 = f"data:{mimetype};base64," + encodebytes(data).decode()
+
+        # Schedule a lossless draw
+        if encoding == "jpeg":
+            self._rfb_schedule_lossless_draw()
+
+        if encoding != "jpeg":
+            # No stats, also not on the confirmation of this frame
+            self._rfb_last_confirmed_index = self._rfb_frame_index
+        else:
+            # Stats
+            self._rfb_stats["sent_frames"] += 1
+            if self._rfb_stats["start_time"] <= 0.0:  # Start measuring
+                self._rfb_stats["start_time"] = timestamp
+                self._rfb_last_confirmed_index = self._rfb_frame_index - 1
+
+        # Reload the output if we did not have a frame when the widget was first loaded
+        if self._rfb_pending_snapshot_display:
+            self._replace_snapshot(data, mimetype)
+
+        # Compose message and send
+        msg = dict(
+            type="framebufferdata",
+            mimetype=mimetype,
+            data_b64=data_b64,
+            index=self._rfb_frame_index,
+            timestamp=timestamp,
+        )
+        self.send(msg, buffers)
 
     def _rc_set_logical_size(self, width, height):
         self._last_set_logical_size = width, height

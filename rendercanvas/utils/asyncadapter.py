@@ -16,7 +16,7 @@ except ImportError:
     sniffio_thread_local = threading.local()
 
 
-logger = logging.getLogger("asyncadapter")
+logger = logging.getLogger("rendercanvas")
 
 
 class Sleeper:
