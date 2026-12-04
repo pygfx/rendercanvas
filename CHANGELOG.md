@@ -13,6 +13,30 @@ Possible sections in each release:
 * Security: in case of vulnerabilities.
 
 
+## [3.1.0](https://github.com/pygfx/rendercanvas/releases/tag/3.1.0) - 04-12-2026
+
+This release brings several performance improvements for the remote backends (http backend in particular).
+It also adds a global zoom feature and fixes a few bugs.
+
+### Changed
+
+* Improve speed of http backend by avoiding data copy amd using '420' subsampling by @almarklein in https://github.com/pygfx/rendercanvas/pull/274
+* Anywidget improvements by @almarklein in https://github.com/pygfx/rendercanvas/pull/276
+* Enable setting resolution-scale for bitmaps by @almarklein in https://github.com/pygfx/rendercanvas/pull/275
+
+### Added 
+
+* Implement `canvas.set_zoom()` and `canvas.get_size_info()` by @almarklein in https://github.com/pygfx/rendercanvas/pull/123
+
+### Fixed
+
+* Prevent sticky tab in browser-based backends by @almarklein in https://github.com/pygfx/rendercanvas/pull/277
+* Fix padding in Marimo notebook by @almarklein in https://github.com/pygfx/rendercanvas/pull/278
+* Fix glfw window scaling on Wayland by @almarklein in https://github.com/pygfx/rendercanvas/pull/279
+
+**Full Changelog**: https://github.com/pygfx/rendercanvas/compare/v3.0.1...3.1.0
+
+
 ## [3.0.1](https://github.com/pygfx/rendercanvas/releases/tag/3.0.1) - 19-11-2026
 
 ### Fixed
