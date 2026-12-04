@@ -893,35 +893,39 @@ class BaseRenderView {
 
     // ----- key ---------------
 
-    this._focusElement.addEventListener('keydown', (ev) => {
-      // Failsafe in case the element is deleted or detached.
-      if (this.sizeElement.offsetParent === null) {
-        return
-      }
-      // Prevent envs like VSCode from capturing and using e.g. up/down
-      ev.stopPropagation()
-      // Ignore repeated events (key being held down)
-      if (ev.repeat) {
-        return
-      }
+    this._focusElement.addEventListener(
+      'keydown',
+      (ev) => {
+        // Failsafe in case the element is deleted or detached.
+        if (this.sizeElement.offsetParent === null) {
+          return
+        }
+        // Prevent envs like VSCode from capturing and using e.g. up/down
+        ev.preventDefault()
+        ev.stopPropagation()
+        // Ignore repeated events (key being held down)
+        if (ev.repeat) {
+          return
+        }
 
-      const modifiers = getModifiers(ev)
+        const modifiers = getModifiers(ev)
 
-      const event = {
-        type: 'key_down',
-        key: KEY_MAP[ev.key] || ev.key,
-        modifiers,
-        timestamp: getTimestamp()
-      }
-      this.onEvent(event)
-    },
-    { signal }
+        const event = {
+          type: 'key_down',
+          key: KEY_MAP[ev.key] || ev.key,
+          modifiers,
+          timestamp: getTimestamp()
+        }
+        this.onEvent(event)
+      },
+      { signal }
     )
 
     this._focusElement.addEventListener('keyup', (ev) => {
       if (this.sizeElement.offsetParent === null) {
         return
       }
+      ev.preventDefault()
       ev.stopPropagation()
 
       const modifiers = getModifiers(ev)
