@@ -18,6 +18,7 @@ div.renderview-wrapper {
     min-width: 32px;
     min-height: 32px;
     border: var(--line-thickness) solid var(--line-color);
+    box-sizing: content-box;
 }
 
 div.renderview-wrapper .renderview-view {
