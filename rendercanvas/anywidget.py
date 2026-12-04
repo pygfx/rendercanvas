@@ -11,8 +11,6 @@ from base64 import encodebytes
 from importlib.resources import files as resource_files
 
 import anywidget
-import ipywidgets
-import numpy as np
 from IPython.display import HTML, display
 from traitlets import Bool, Dict, Int, Unicode
 
@@ -48,9 +46,15 @@ class IpywidgetsOutputHandler(logging.Handler):
             self.handleError(record)
 
 
-out_widget = ipywidgets.Output()
-display(out_widget)
-logger.addHandler(IpywidgetsOutputHandler())
+try:
+    import ipywidgets
+except ImportError:
+    ipywidgets = None
+    out_widget = None
+else:
+    out_widget = ipywidgets.Output()
+    display(out_widget)
+    logger.addHandler(IpywidgetsOutputHandler())
 
 
 class AnywidgetCanvasGroup(BaseCanvasGroup):
@@ -325,11 +329,6 @@ class AnywidgetRenderCanvas(BaseRenderCanvas, anywidget.AnyWidget):
 
     def _rc_present_bitmap(self, *, data, format, encoding, **kwargs):
         assert format == "rgba-u8"
-
-        # Data as given
-        array = None
-        if isinstance(data, np.ndarray):
-            array = data
 
         if encoding == "jpeg":
             mimetype = "image/jpeg"
