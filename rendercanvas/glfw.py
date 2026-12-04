@@ -311,14 +311,21 @@ class GlfwRenderCanvas(BaseRenderCanvas):
         ssize = glfw.get_window_size(self._window)
         psize = glfw.get_framebuffer_size(self._window)
 
-        # Apply
-        screen_ratio = ssize[0] / (psize[0] or 1)
-        glfw.set_window_size(
-            self._window,
-            int(new_logical_size[0] * pixel_ratio * screen_ratio),
-            int(new_logical_size[1] * pixel_ratio * screen_ratio),
-        )
-        self._screen_size_is_logical = screen_ratio != 1
+        if glfw.get_platform() == glfw.PLATFORM_WAYLAND:
+            # GLFW window coordinates on Wayland are always logical
+            glfw.set_window_size(
+                self._window, int(new_logical_size[0]), int(new_logical_size[1])
+            )
+            self._screen_size_is_logical = True
+        else:
+            # Be 'smart' on other platforms
+            screen_ratio = ssize[0] / (psize[0] or 1)
+            glfw.set_window_size(
+                self._window,
+                int(new_logical_size[0] * pixel_ratio * screen_ratio),
+                int(new_logical_size[1] * pixel_ratio * screen_ratio),
+            )
+            self._screen_size_is_logical = screen_ratio != 1
 
     # %% Methods to implement RenderCanvas
 
