@@ -6,9 +6,10 @@ This module implements an ASGI web application, so it runs on any ASGI server. W
 
 __all__ = ["HttpRenderCanvas", "RenderCanvas", "asgi", "loop"]
 
-import asyncio
 import json
 import time
+import base64
+import asyncio
 from importlib.resources import files as resource_files
 
 from .asyncio import AsyncioLoop
@@ -433,6 +434,20 @@ class HttpRenderCanvas(BaseRenderCanvas):
         Returns the clipped value.
         """
         return self._size_info.set_resolution_scale(scale)
+
+    def download(self, filename: str, data: bytes):
+        """Invoke a download at the client's browser.
+
+        The file is stored in the browser's standard downloads folder.
+        Note that the data is send over the websocket base64-encoded,
+        so it's not ideal for very large files.
+        """
+        msg = {
+            "type": "download",
+            "filename": filename,
+            "data": base64.b64encode(data).decode("ascii"),
+        }
+        asgi.send_to(msg, [], self._active_client)
 
     # ----- related to stats
 
