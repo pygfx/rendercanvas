@@ -166,6 +166,18 @@ function openWebsocketConnection () {
       view.setCssWidth(msg.value)
     } else if (msg.type === 'css_height') {
       view.setCssHeight(msg.value)
+    } else if (msg.type === 'download') {
+      const bytes = Uint8Array.from(atob(msg.data), (c) => c.charCodeAt(0))
+      const blobKwargs = msg.mimetype ? { type: msg.mimetype } : {}
+      const blob = new Blob([bytes], blobKwargs)
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = msg.filename
+      document.body.appendChild(a) // required in Firefox
+      a.click()
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
     }
   }
 
