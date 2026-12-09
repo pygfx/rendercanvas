@@ -118,24 +118,29 @@ def test_size_info_clipping():
     si.set_physical_size(1000, 500, 2.0)
     assert si["pixel_ratio"] == 2.0
 
-    # Zoom is clipped to [0.2, 5.0]; the clipped value is stored and returned
-    assert si.set_zoom(0.2) == 0.2
-    assert si["zoom"] == 0.2
-    assert si["pixel_ratio"] == 0.4
+    # Zoom is clipped to [0.001, 1000.0]; the clipped value is stored and returned
+    assert si.set_zoom(0.001) == 0.001
+    assert si["zoom"] == 0.001
+    assert si["pixel_ratio"] == 0.002
 
+    assert si.set_zoom(1000.0) == 1000.0
+    assert si["zoom"] == 1000.0
+    assert si["pixel_ratio"] == 2000.0
+    assert si["logical_size"] == (0.5, 0.25)
+
+    # Values in the sensible range (0.2 - 5.0) pass through
+    assert si.set_zoom(0.2) == 0.2
     assert si.set_zoom(5.0) == 5.0
     assert si["zoom"] == 5.0
-    assert si["pixel_ratio"] == 10.0
-    assert si["logical_size"] == (100.0, 50.0)
 
-    assert si.set_zoom(0) == 0.2
-    assert si.set_zoom(-100) == 0.2
-    assert si.set_zoom(0.199) == 0.2
-    assert si["zoom"] == 0.2
+    assert si.set_zoom(0) == 0.001
+    assert si.set_zoom(-100) == 0.001
+    assert si.set_zoom(0.0009) == 0.001
+    assert si["zoom"] == 0.001
 
-    assert si.set_zoom(100) == 5.0
-    assert si.set_zoom(5.001) == 5.0
-    assert si["zoom"] == 5.0
+    assert si.set_zoom(1001) == 1000.0
+    assert si.set_zoom(1e9) == 1000.0
+    assert si["zoom"] == 1000.0
 
     # Resolution scale is clipped to [0.1, 1.0]; the clipped value is stored and returned
     si.set_zoom(1.0)

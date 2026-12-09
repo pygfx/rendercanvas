@@ -101,7 +101,8 @@ class SizeInfo(dict):
     def set_zoom(self, zoom: float) -> float:
         """Set the zoom factor, so that everything is rendered at a different scale.
 
-        The given value is clipped to ``[0.2, 5.0]``.
+        Sensible values are typically between 0.2 and 5.0 (i.e. 20% - 500%).
+        The given value is clipped to ``[0.001, 1000.0]``.
 
         Intended to scale all content that is expressed in logical pixels.
         This is very similar to the zoom utility in browsers.
@@ -112,7 +113,8 @@ class SizeInfo(dict):
         This method is accessible via ``canvas.set_zoom()``.
         """
         # Firefox clips to 20%-500%, Chrome to 25%-500%
-        zoom = max(0.2, min(5.0, float(zoom)))
+        # But who knows what crazy use-case our users come up with, so allow a factor thousand.
+        zoom = max(0.001, min(1000.0, float(zoom)))
         self["zoom"] = zoom
         self._resolve()
         return zoom
