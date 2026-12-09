@@ -13,6 +13,15 @@ Possible sections in each release:
 * Security: in case of vulnerabilities.
 
 
+## [3.1.1](https://github.com/pygfx/rendercanvas/releases/tag/3.1.1) - 09-12-2026
+
+### What's Changed
+* Add a download method for the http backend by @almarklein in https://github.com/pygfx/rendercanvas/pull/282
+* Allow more extreme values when clipping the zoom factor by @almarklein in https://github.com/pygfx/rendercanvas/pull/283
+
+**Full Changelog**: https://github.com/pygfx/rendercanvas/compare/v3.1.0...3.1.1
+
+
 ## [3.1.0](https://github.com/pygfx/rendercanvas/releases/tag/3.1.0) - 04-12-2026
 
 This release brings several performance improvements for the remote backends (http backend in particular).
