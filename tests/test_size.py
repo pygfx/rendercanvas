@@ -128,32 +128,35 @@ def test_size_info_value_validation():
     assert si["zoom"] == 1.0
     assert si["resolution_scale"] == 1.0
 
-    # Any positive value is accepted as-is (no clipping), and returned
-    assert si.set_zoom(0.001) == 0.001
+    # Any positive value is accepted as-is (no clipping); the setters return None
+    assert si.set_zoom(0.001) is None
     assert si["zoom"] == 0.001
     assert si["pixel_ratio"] == 0.002
 
-    assert si.set_zoom(1000.0) == 1000.0
+    si.set_zoom(1000.0)
     assert si["zoom"] == 1000.0
     assert si["pixel_ratio"] == 2000.0
     assert si["logical_size"] == (0.5, 0.25)
 
     # Values in the sensible range (0.2 - 5.0) pass through
-    assert si.set_zoom(0.2) == 0.2
-    assert si.set_zoom(5.0) == 5.0
+    si.set_zoom(0.2)
+    assert si["zoom"] == 0.2
+    si.set_zoom(5.0)
+    assert si["zoom"] == 5.0
 
     si.set_zoom(1.0)
-    assert si.set_resolution_scale(0.1) == 0.1
+    si.set_resolution_scale(0.1)
     assert si["resolution_scale"] == 0.1
     assert si["physical_size"] == (100, 50)
     assert si["pixel_ratio"] == 0.2
 
-    assert si.set_resolution_scale(1.0) == 1.0
+    si.set_resolution_scale(1.0)
     assert si["physical_size"] == (1000, 500)
     assert si["pixel_ratio"] == 2.0
 
     # No upper bound
-    assert si.set_resolution_scale(2.0) == 2.0
+    si.set_resolution_scale(2.0)
+    assert si["resolution_scale"] == 2.0
     assert si["physical_size"] == (2000, 1000)
     assert si["pixel_ratio"] == 4.0
 
