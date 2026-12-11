@@ -5,6 +5,7 @@ Test size mechanics.
 from testutils import run_tests
 from rendercanvas.core.size import SizeInfo
 from rendercanvas.base import BaseRenderCanvas
+import pytest
 
 
 def test_size_info_basic():
@@ -113,54 +114,51 @@ def test_size_info_zoom():
     assert si["pixel_ratio"] == 2.0
 
 
-def test_size_info_clipping():
+def test_size_info_value_validation():
     si = SizeInfo()
     si.set_physical_size(1000, 500, 2.0)
     assert si["pixel_ratio"] == 2.0
 
-    # Zoom is clipped to [0.001, 1000.0]; the clipped value is stored and returned
-    assert si.set_zoom(0.001) == 0.001
+    # Zero or negative values raise, leaving the previous value unchanged
+    for bad in (0, -1, -100, -0.5):
+        with pytest.raises(ValueError, match="larger than zero"):
+            si.set_zoom(bad)
+        with pytest.raises(ValueError, match="larger than zero"):
+            si.set_resolution_scale(bad)
+    assert si["zoom"] == 1.0
+    assert si["resolution_scale"] == 1.0
+
+    # Any positive value is accepted as-is (no clipping); the setters return None
+    assert si.set_zoom(0.001) is None
     assert si["zoom"] == 0.001
     assert si["pixel_ratio"] == 0.002
 
-    assert si.set_zoom(1000.0) == 1000.0
+    si.set_zoom(1000.0)
     assert si["zoom"] == 1000.0
     assert si["pixel_ratio"] == 2000.0
     assert si["logical_size"] == (0.5, 0.25)
 
     # Values in the sensible range (0.2 - 5.0) pass through
-    assert si.set_zoom(0.2) == 0.2
-    assert si.set_zoom(5.0) == 5.0
+    si.set_zoom(0.2)
+    assert si["zoom"] == 0.2
+    si.set_zoom(5.0)
     assert si["zoom"] == 5.0
 
-    assert si.set_zoom(0) == 0.001
-    assert si.set_zoom(-100) == 0.001
-    assert si.set_zoom(0.0009) == 0.001
-    assert si["zoom"] == 0.001
-
-    assert si.set_zoom(1001) == 1000.0
-    assert si.set_zoom(1e9) == 1000.0
-    assert si["zoom"] == 1000.0
-
-    # Resolution scale is clipped to [0.1, 1.0]; the clipped value is stored and returned
     si.set_zoom(1.0)
-    assert si.set_resolution_scale(0.1) == 0.1
+    si.set_resolution_scale(0.1)
     assert si["resolution_scale"] == 0.1
     assert si["physical_size"] == (100, 50)
     assert si["pixel_ratio"] == 0.2
 
-    assert si.set_resolution_scale(1.0) == 1.0
+    si.set_resolution_scale(1.0)
     assert si["physical_size"] == (1000, 500)
     assert si["pixel_ratio"] == 2.0
 
-    assert si.set_resolution_scale(0) == 0.1
-    assert si.set_resolution_scale(-3) == 0.1
-    assert si.set_resolution_scale(0.099) == 0.1
-    assert si["resolution_scale"] == 0.1
-
-    assert si.set_resolution_scale(2) == 1.0
-    assert si.set_resolution_scale(1.5) == 1.0
-    assert si["resolution_scale"] == 1.0
+    # No upper bound
+    si.set_resolution_scale(2.0)
+    assert si["resolution_scale"] == 2.0
+    assert si["physical_size"] == (2000, 1000)
+    assert si["pixel_ratio"] == 4.0
 
 
 class MyRenderCanvas(BaseRenderCanvas):

@@ -425,15 +425,16 @@ class HttpRenderCanvas(BaseRenderCanvas):
                     self._stats["sent_frames"] += 1
                     asgi.send_to(this_msg, buffers, id)
 
-    def set_resolution_scale(self, scale: float) -> float:
-        """Set the resolution scale (between 0.1 and 1.0), allowing rendering at a lower resolution to improve performance.
+    def set_resolution_scale(self, scale: float):
+        """Set the resolution scale, allowing rendering at a lower resolution to improve performance.
 
         An example use-case is to set the scale to 0.5 when on a HiDPI screen, to get the same resolution
         as a regular screen. Set lower than one for more performance at the cost of blurry images.
 
-        Returns the clipped value.
+        Sane values are between 0.2 and 1.0. Raises ValueError
+        if the zoom factor is zero or smaller.
         """
-        return self._size_info.set_resolution_scale(scale)
+        self._size_info.set_resolution_scale(scale)
 
     def download(self, filename: str, data: bytes):
         """Invoke a download at the client's browser.
