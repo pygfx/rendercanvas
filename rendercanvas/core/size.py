@@ -97,7 +97,6 @@ class SizeInfo(dict):
             raise ValueError("canvas resolution_scale must be larger than zero.")
         self["resolution_scale"] = scale
         self._resolve()
-        return scale
 
     def set_zoom(self, zoom: float):
         """Set the zoom factor, so that everything is rendered at a different scale.
@@ -117,4 +116,3 @@ class SizeInfo(dict):
             raise ValueError("canvas zoom must be larger than zero.")
         self["zoom"] = zoom
         self._resolve()
-        return zoom

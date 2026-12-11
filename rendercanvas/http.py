@@ -434,7 +434,7 @@ class HttpRenderCanvas(BaseRenderCanvas):
         Sane values are between 0.2 and 1.0. Raises ValueError
         if the zoom factor is zero or smaller.
         """
-        return self._size_info.set_resolution_scale(scale)
+        self._size_info.set_resolution_scale(scale)
 
     def download(self, filename: str, data: bytes):
         """Invoke a download at the client's browser.

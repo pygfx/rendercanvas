@@ -710,7 +710,7 @@ class BaseRenderCanvas:
         Sane values for common use-cases lie between 0.2 and 5.0. Raises ValueError
         if the zoom factor is zero or smaller.
         """
-        return self._size_info.set_zoom(zoom)
+        self._size_info.set_zoom(zoom)
 
     def close(self) -> None:
         """Close the canvas."""
