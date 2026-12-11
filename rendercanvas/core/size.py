@@ -75,34 +75,34 @@ class SizeInfo(dict):
         # We mark as changed unconditionally; it's up to the backend to avoid unnecessary calls.
         self["changed"] = True
 
-    def set_resolution_scale(self, scale: float) -> float:
+    def set_resolution_scale(self, scale: float):
         """Set the resolution scale, so the produced bitmap has a lower than native resolution.
 
-        The given value is clipped to ``[0.1, 1.0]``.
-
         Can only be used with bitmap-present; screen present will fail with mismatched texture sizes.
+
+        Sensible values are typically between 0.2 and 1.0.
 
         Intended to improve performance for remote backends.
         This is very similar to the resolution-scale feature in games that trades image quality
         for performance. The most common application would be to use a scale of 0.5 on HiDPI
         displays to mimic a normal display.
 
-
         Technically, with a scale smaller than one, both the `physical_size` and `pixel_ratio` are reduced.
 
         This method is not readly accessible via ``canvas.set_zoom()``, since it is bitmap only.
         Canvas backends that only present via bitmaps can expose it publicly.
         """
-        scale = max(0.1, min(1.0, float(scale)))
+        scale = float(scale)
+        if scale <= 0.0:
+            raise ValueError("canvas resolution_scale must be larger than zero.")
         self["resolution_scale"] = scale
         self._resolve()
         return scale
 
-    def set_zoom(self, zoom: float) -> float:
+    def set_zoom(self, zoom: float):
         """Set the zoom factor, so that everything is rendered at a different scale.
 
         Sensible values are typically between 0.2 and 5.0 (i.e. 20% - 500%).
-        The given value is clipped to ``[0.001, 1000.0]``.
 
         Intended to scale all content that is expressed in logical pixels.
         This is very similar to the zoom utility in browsers.
@@ -112,9 +112,9 @@ class SizeInfo(dict):
 
         This method is accessible via ``canvas.set_zoom()``.
         """
-        # Firefox clips to 20%-500%, Chrome to 25%-500%
-        # But who knows what crazy use-case our users come up with, so allow a factor thousand.
-        zoom = max(0.001, min(1000.0, float(zoom)))
+        zoom = float(zoom)
+        if zoom <= 0.0:
+            raise ValueError("canvas zoom must be larger than zero.")
         self["zoom"] = zoom
         self._resolve()
         return zoom
