@@ -13,6 +13,21 @@ Possible sections in each release:
 * Security: in case of vulnerabilities.
 
 
+## [3.1.2](https://github.com/pygfx/rendercanvas/releases/tag/3.1.2) - 14-12-2026
+
+### API changes
+
+This tweaks the API of the recently added `canvas.set_zoom()` again. This should not be a problem
+unless your code relies on the zoom factor getting clipped (which does not happen anymore).
+
+### What's Changed
+
+* set_zoom wont clip, but raise if <= 0 by @almarklein in https://github.com/pygfx/rendercanvas/pull/285
+* Fix char event on browser backends by @almarklein in https://github.com/pygfx/rendercanvas/pull/286
+
+**Full Changelog**: https://github.com/pygfx/rendercanvas/compare/v3.1.1...3.1.2
+
+
 ## [3.1.1](https://github.com/pygfx/rendercanvas/releases/tag/3.1.1) - 09-12-2026
 
 ### What's Changed
