@@ -900,8 +900,14 @@ class BaseRenderView {
         if (this.sizeElement.offsetParent === null) {
           return
         }
+        // Prevent the browser's action for a key (e.g. switch focus on tab),
+        // but be specific, otherwise the browser won't emit char events.
+        const isShortcut = (ev.ctrlKey || ev.metaKey) && !ev.altKey // AltGr exception on Windows
+        const isPrintable = ev.key.length === 1 && !isShortcut
+        if (!isPrintable) {
+          ev.preventDefault()
+        }
         // Prevent envs like VSCode from capturing and using e.g. up/down
-        ev.preventDefault()
         ev.stopPropagation()
         // Ignore repeated events (key being held down)
         if (ev.repeat) {
@@ -925,8 +931,7 @@ class BaseRenderView {
       if (this.sizeElement.offsetParent === null) {
         return
       }
-      ev.preventDefault()
-      ev.stopPropagation()
+      ev.stopPropagation() // preventDefault() should not be needed for keyup
 
       const modifiers = getModifiers(ev)
 
