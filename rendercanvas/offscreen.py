@@ -117,8 +117,11 @@ class OffscreenRenderCanvas(BaseRenderCanvas):
     def draw(self):
         """Perform a draw and get the resulting image.
 
+        Queued events are processed before drawing.
+
         The image is returned as a contiguous NxMx4 numpy array.
         """
+        self._process_events()
         self.force_draw()
         return self._last_image
 
