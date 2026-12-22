@@ -93,6 +93,47 @@ def test_offscreen_event_loop():
     assert 3 in ran  # call_later nonzero
 
 
+def test_offscreen_canvas_submit_event():
+    from rendercanvas.offscreen import RenderCanvas
+
+    canvas = RenderCanvas()
+    seen = []
+    canvas.add_event_handler(seen.append, "pointer_down", "pointer_move", "pointer_up")
+
+    canvas.submit_event({"event_type": "pointer_down", "buttons": 1})
+    canvas.submit_event(
+        {
+            "event_type": "pointer_move",
+            "x": 1,
+            "y": 1,
+            "buttons": 1,
+            "modifiers": [],
+            "ntouches": 0,
+        }
+    )
+    canvas.submit_event(
+        {
+            "event_type": "pointer_move",
+            "x": 2,
+            "y": 3,
+            "buttons": 1,
+            "modifiers": [],
+            "ntouches": 0,
+        }
+    )
+    canvas.submit_event({"event_type": "pointer_up", "buttons": 0})
+
+    assert seen == []
+    canvas.draw()
+
+    assert [event["event_type"] for event in seen] == [
+        "pointer_down",
+        "pointer_move",
+        "pointer_up",
+    ]
+    assert (seen[1]["x"], seen[1]["y"]) == (2, 3)
+
+
 def test_offscreen_canvas_del():
     from rendercanvas.offscreen import RenderCanvas
 
